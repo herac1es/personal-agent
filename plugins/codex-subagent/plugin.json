@@ -1,0 +1,13 @@
+{
+  "name": "codex-subagent",
+  "displayName": "Codex Subagent",
+  "version": "0.1.0",
+  "repository": "https://github.com/herac1es/personal-agent",
+  "logo": "assets/logo.png",
+  "description": "Delegate independent coding, code review, and analysis tasks to local OpenAI Codex via a managed app-server MCP bridge, with hard recursion guards.",
+  "suggestedPrompts": [
+    "让本机 Codex 对当前仓库未提交改动做一次独立 Code Review",
+    "把独立模块的单测编写任务派发给 Codex 子 agent 并行完成",
+    "让 Codex 作为第二视角独立排查这段代码的根因并交叉印证"
+  ]
+}

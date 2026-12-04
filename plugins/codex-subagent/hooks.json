@@ -1,0 +1,16 @@
+{
+  "codex-recursion-guard": {
+    "PreToolUse": [
+      {
+        "matcher": ".*codex_(dispatch|reply|review|steer|wait|cancel).*|.*codex_bridge.*|invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./server/pretool-guard.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
