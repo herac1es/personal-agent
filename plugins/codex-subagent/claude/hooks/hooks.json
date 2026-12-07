@@ -1,0 +1,17 @@
+{
+  "description": "Fail-closed recursion guard: block Codex delegation when already running inside Codex.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__.*codex_bridge__.*|Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/server/pretool-guard.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
