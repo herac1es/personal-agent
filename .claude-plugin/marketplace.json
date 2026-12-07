@@ -1,0 +1,11 @@
+{
+  "name": "personal-agent",
+  "owner": { "name": "malishen" },
+  "plugins": [
+    {
+      "name": "codex-subagent",
+      "source": "./plugins/codex-subagent",
+      "description": "Delegate coding, review, and analysis tasks to local OpenAI Codex via an MCP bridge with recursion guards."
+    }
+  ]
+}

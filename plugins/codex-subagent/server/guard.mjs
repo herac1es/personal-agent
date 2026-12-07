@@ -7,6 +7,9 @@ export const GUARD_ENV_KEYS = Object.freeze({
   ORIGIN: "AGY_CODEX_ORIGIN",
 });
 
+// Host that launched the bridge ("antigravity" or "claude-code"); set by each host's MCP config.
+export const HOST_ORIGIN = (process.env.CODEX_SUBAGENT_HOST || "antigravity").trim() || "antigravity";
+
 const TRUTHY_VALUES = new Set(["1", "true", "yes", "on"]);
 const MAX_ANCESTOR_HOPS = 64;
 
@@ -113,7 +116,7 @@ export function isCodexProcess(proc) {
 
 /**
  * Determine whether the current execution is already running inside Codex
- * (either natively in Codex or downstream of an Antigravity -> Codex delegation).
+ * (either natively in Codex or downstream of a host -> Codex delegation).
  * Intentionally does NOT inspect Antigravity modelName.
  */
 export function detectCodexExecution(options = {}) {
@@ -179,7 +182,7 @@ export function buildOutboundGuardEnv(baseEnv = process.env) {
     ...baseEnv,
     [GUARD_ENV_KEYS.ACTIVE]: "1",
     [GUARD_ENV_KEYS.DEPTH]: String(nextDepth),
-    [GUARD_ENV_KEYS.ORIGIN]: "antigravity",
+    [GUARD_ENV_KEYS.ORIGIN]: HOST_ORIGIN,
   };
 }
 
@@ -191,6 +194,6 @@ export function buildOutboundConfigArgs(baseEnv = process.env) {
     "-c",
     `shell_environment_policy.set.${GUARD_ENV_KEYS.DEPTH}="${nextDepth}"`,
     "-c",
-    `shell_environment_policy.set.${GUARD_ENV_KEYS.ORIGIN}="antigravity"`,
+    `shell_environment_policy.set.${GUARD_ENV_KEYS.ORIGIN}="${HOST_ORIGIN}"`,
   ];
 }

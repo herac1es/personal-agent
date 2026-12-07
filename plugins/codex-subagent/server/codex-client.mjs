@@ -8,6 +8,7 @@ import {
   assertNotInsideCodex,
   buildOutboundConfigArgs,
   buildOutboundGuardEnv,
+  HOST_ORIGIN,
 } from "./guard.mjs";
 
 function isExecutable(filePath) {
@@ -50,7 +51,7 @@ const MAX_DIFF_CHARS = 12000;
 const RPC_TIMEOUT_MS = 30000;
 
 const SUBAGENT_BASE_INSTRUCTIONS = [
-  "You are executing as a local Codex subagent delegated by Antigravity.",
+  `You are executing as a local Codex subagent delegated by ${HOST_ORIGIN}.`,
   "HARD RULE: You are already running inside Codex. Never invoke `codex` CLI, `codex-subagent`, or spawn another Codex session via `agy` or any wrapper.",
   "Work strictly within the requested scope and working directory. Report concrete file paths, commands run, and verification outcomes concisely.",
   "If a required decision, missing credential, or approval blocks progress, stop and clearly state the exact blocker for the parent agent.",
@@ -253,7 +254,7 @@ export class CodexAppServerClient {
     const initResult = await this._sendRequest("initialize", {
       clientInfo: {
         name: "agy-codex-subagent",
-        title: "Antigravity Codex Subagent",
+        title: `${HOST_ORIGIN} Codex Subagent`,
         version: "0.1.0",
       },
       capabilities: {

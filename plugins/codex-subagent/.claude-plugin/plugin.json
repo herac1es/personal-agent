@@ -1,0 +1,17 @@
+{
+  "name": "codex-subagent",
+  "version": "0.1.0",
+  "description": "Delegate independent coding, code review, and analysis tasks to local OpenAI Codex via a managed app-server MCP bridge, with hard recursion guards.",
+  "author": { "name": "malishen" },
+  "repository": "https://github.com/herac1es/personal-agent",
+  "keywords": ["codex", "subagent", "code-review", "mcp"],
+  "agents": ["./claude/agents/codex.md"],
+  "hooks": "./claude/hooks/hooks.json",
+  "mcpServers": {
+    "codex_bridge": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/codex-mcp-server.mjs"],
+      "env": { "CODEX_SUBAGENT_HOST": "claude-code" }
+    }
+  }
+}

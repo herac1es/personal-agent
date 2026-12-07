@@ -27,11 +27,39 @@ function isCodexSubagentInvocation(toolCall) {
       .toLowerCase();
     return typeName === "codex" || typeName === "codex-subagent";
   }
+  // Claude Code: plugin agents are namespaced as "<plugin>:<agent>".
+  if (name === "Agent" || name === "Task") {
+    const typeName = String(toolCall.args?.subagent_type || "").trim().toLowerCase();
+    return typeName === "codex" || typeName === "codex-subagent:codex";
+  }
   return false;
 }
 
-function writeResponse(obj) {
-  process.stdout.write(JSON.stringify(obj) + "\n");
+// Antigravity payload: { toolCall: { name, args } }; replies { decision }.
+// Claude Code payload: { hook_event_name, tool_name, tool_input }; replies via hookSpecificOutput.
+function makeResponder(payload) {
+  const isClaudeCode = typeof payload.tool_name === "string" || typeof payload.hook_event_name === "string";
+  return {
+    toolCall: isClaudeCode
+      ? { name: payload.tool_name, args: payload.tool_input }
+      : payload.toolCall || {},
+    allow() {
+      // Claude Code: stay silent so the normal permission flow still applies.
+      if (!isClaudeCode) process.stdout.write(JSON.stringify({ decision: "allow" }) + "\n");
+    },
+    deny(reason) {
+      const obj = isClaudeCode
+        ? {
+            hookSpecificOutput: {
+              hookEventName: "PreToolUse",
+              permissionDecision: "deny",
+              permissionDecisionReason: reason,
+            },
+          }
+        : { decision: "deny", reason };
+      process.stdout.write(JSON.stringify(obj) + "\n");
+    },
+  };
 }
 
 async function main() {
@@ -41,35 +69,33 @@ async function main() {
     payload = raw.trim() ? JSON.parse(raw) : {};
   } catch (err) {
     // Fail closed if hook payload is unreadable.
-    writeResponse({
-      decision: "deny",
-      reason: `codex-subagent PreToolUse guard failed to parse hook payload: ${err.message}`,
-    });
+    process.stdout.write(
+      JSON.stringify({
+        decision: "deny",
+        reason: `codex-subagent PreToolUse guard failed to parse hook payload: ${err.message}`,
+      }) + "\n"
+    );
     return;
   }
 
-  const toolCall = payload.toolCall || {};
-  if (!isCodexSubagentInvocation(toolCall)) {
-    writeResponse({ decision: "allow" });
+  const res = makeResponder(payload);
+  if (!isCodexSubagentInvocation(res.toolCall)) {
+    res.allow();
     return;
   }
 
   try {
     const check = detectCodexExecution();
     if (check.blocked) {
-      writeResponse({
-        decision: "deny",
-        reason: `Blocked Codex delegation: current execution is already inside Codex (${check.reasons.join("; ")}). Recursive invocation is prohibited.`,
-      });
+      res.deny(
+        `Blocked Codex delegation: current execution is already inside Codex (${check.reasons.join("; ")}). Recursive invocation is prohibited.`
+      );
       return;
     }
-    writeResponse({ decision: "allow" });
+    res.allow();
   } catch (err) {
     // Fail closed on unexpected guard failure for Codex invocations.
-    writeResponse({
-      decision: "deny",
-      reason: `Blocked Codex delegation: guard check failed closed (${err.message}).`,
-    });
+    res.deny(`Blocked Codex delegation: guard check failed closed (${err.message}).`);
   }
 }
 

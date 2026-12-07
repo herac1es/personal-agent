@@ -5,7 +5,7 @@ description: Orchestrate collaboration with local OpenAI Codex as a subagent via
 
 # Codex Subagent Collaboration Guide
 
-This plugin connects Antigravity to a managed local `codex app-server --listen stdio://` process via the `codex_bridge` MCP server.
+This plugin connects the host agent (Antigravity or Claude Code) to a managed local `codex app-server --listen stdio://` process via the `codex_bridge` MCP server.
 
 ## Hard Recursion Guard
 
@@ -21,7 +21,7 @@ Never call any Codex tool or launch the `codex` subagent if the current executio
 
 Do **not** delegate:
 - Trivial 1–2 step file reads or tiny edits (delegation overhead exceeds direct execution).
-- Tasks requiring Antigravity-native tools (built-in browser UI automation, Antigravity artifacts, interactive `ask_question`).
+- Tasks requiring host-native tools (built-in browser UI automation, artifacts, interactive questions to the user).
 - Edits to files the parent agent is modifying at the same time (split file ownership or create a dedicated Git worktree first and pass it as `cwd`).
 
 ## Defaults & Overrides
@@ -33,7 +33,7 @@ Do **not** delegate:
 
 ## Writing a High-Signal Brief
 
-Codex starts with a fresh thread and does **not** see the Antigravity conversation history. Every `codex_dispatch` prompt should include:
+Codex starts with a fresh thread and does **not** see the host conversation history. Every `codex_dispatch` prompt should include:
 1. **Concrete goal** and expected output format (use `output_schema` when strict JSON is useful).
 2. **Exact file paths / directories** in scope and explicit **out-of-scope boundaries**.
 3. **Verification expectations** (which tests/checks Codex should run and report, or explicitly say read-only / no edits).
