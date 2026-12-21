@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <!-- Machined Gunmetal Titanium Outer Frame -->
+    <linearGradient id="frameBevel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9cc9f0"/>
+      <stop offset="28%" stop-color="#537294"/>
+      <stop offset="56%" stop-color="#e3b654"/>
+      <stop offset="100%" stop-color="#7c5a18"/>
+    </linearGradient>
+    <linearGradient id="shieldFace" x1="0" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#1b2432"/>
+      <stop offset="48%" stop-color="#0f141d"/>
+      <stop offset="100%" stop-color="#070a0f"/>
+    </linearGradient>
+    <radialGradient id="sonarSheen" cx="50%" cy="18%" r="65%">
+      <stop offset="0%" stop-color="#79b8ec" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#335375" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#070a0f" stop-opacity="0"/>
+    </radialGradient>
+    <!-- 4-Facet Machined Utility Brass Bat-Emblem -->
+    <linearGradient id="brassTL" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#f7da8c"/>
+      <stop offset="65%" stop-color="#d8a740"/>
+      <stop offset="100%" stop-color="#b48324"/>
+    </linearGradient>
+    <linearGradient id="brassTR" x1="0.2" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e1b34e"/>
+      <stop offset="65%" stop-color="#bc8926"/>
+      <stop offset="100%" stop-color="#8c6216"/>
+    </linearGradient>
+    <linearGradient id="brassBL" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#c99632"/>
+      <stop offset="100%" stop-color="#966c1c"/>
+    </linearGradient>
+    <linearGradient id="brassBR" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#aa7a1f"/>
+      <stop offset="100%" stop-color="#755212"/>
+    </linearGradient>
+    <pattern id="microKevlar" width="8" height="8" patternUnits="userSpaceOnUse">
+      <path d="M0,8 L8,0 M-2,2 L2,-2 M6,10 L10,6" stroke="#79b8ec" stroke-opacity="0.09" stroke-width="0.6"/>
+    </pattern>
+    <clipPath id="innerClip">
+      <polygon points="39,20 89,20 108,39 108,89 89,108 39,108 20,89 20,39"/>
+    </clipPath>
+  </defs>
+
+  <!-- Outer Chamfered Titanium Shield (~11% transparent breathing margin, crisp on Dark & Light UI) -->
+  <polygon
+    points="36,14 92,14 114,36 114,92 92,114 36,114 14,92 14,36"
+    fill="url(#shieldFace)"
+    stroke="url(#frameBevel)"
+    stroke-width="2.8"
+    stroke-linejoin="miter"
+  />
+  <!-- Recessed Carbon-Kevlar Texture & Top Sonar Glint -->
+  <g clip-path="url(#innerClip)">
+    <rect x="18" y="18" width="92" height="92" fill="url(#microKevlar)"/>
+    <rect x="18" y="18" width="92" height="92" fill="url(#sonarSheen)"/>
+  </g>
+  <!-- Machined Inner Bezel Hairline + Subtle Tactical Corner Ticks -->
+  <polygon
+    points="39,20 89,20 108,39 108,89 89,108 39,108 20,89 20,39"
+    fill="none"
+    stroke="#92cbf5"
+    stroke-opacity="0.26"
+    stroke-width="1"
+  />
+  <line x1="52" y1="24.5" x2="76" y2="24.5" stroke="#d6a33c" stroke-opacity="0.48" stroke-width="1.1"/>
+  <line x1="56" y1="103.5" x2="72" y2="103.5" stroke="#79b8ec" stroke-opacity="0.38" stroke-width="1"/>
+
+  <!-- Soft Drop Shadow Under Emblem -->
+  <path
+    d="M64,55 L60,45 L57.5,55.5 L51,55.5 L23,51 L35,65.5 L44.5,63 L52.5,72 L58,70 L64,86.5 L70,70 L75.5,72 L83.5,63 L93,65.5 L105,51 L77,55.5 L70.5,55.5 L68,45 Z"
+    fill="#000000"
+    fill-opacity="0.55"
+  />
+
+  <!-- Razor-Angular Nolan Dark Knight 4-Facet Machined Brass Emblem -->
+  <!-- Left Upper Facet -->
+  <path d="M64,53 L60,43 L57.5,53.5 L51,53.5 L23,49 L64,64 Z" fill="url(#brassTL)"/>
+  <!-- Left Lower Facet -->
+  <path d="M23,49 L35,63.5 L44.5,61 L52.5,70 L58,68 L64,84.5 L64,64 Z" fill="url(#brassBL)"/>
+  <!-- Right Upper Facet -->
+  <path d="M64,53 L68,43 L70.5,53.5 L77,53.5 L105,49 L64,64 Z" fill="url(#brassTR)"/>
+  <!-- Right Lower Facet -->
+  <path d="M105,49 L93,63.5 L83.5,61 L75.5,70 L70,68 L64,84.5 L64,64 Z" fill="url(#brassBR)"/>
+  <!-- Crisp Machined Ridge Highlights -->
+  <path d="M24,49.4 L51,53.6 L57.5,53.6 L60,43.5 L64,53 L68,43.5 L70.5,53.6 L77,53.6 L104,49.4" fill="none" stroke="#fce8b2" stroke-opacity="0.65" stroke-width="0.9" stroke-linejoin="miter"/>
+  <line x1="64" y1="53" x2="64" y2="84" stroke="#fae2a2" stroke-opacity="0.55" stroke-width="0.9"/>
+</svg>

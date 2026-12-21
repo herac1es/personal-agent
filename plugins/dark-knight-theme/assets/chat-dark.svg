@@ -1,0 +1,205 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <style>
+      @keyframes sonarBreathe {
+        0%, 100% { opacity: 0.72; }
+        50% { opacity: 1; }
+      }
+      @keyframes sonarRingSweep {
+        0% { transform: scale(0.92); opacity: 0; }
+        25% { opacity: 0.65; }
+        75% { opacity: 0.35; }
+        100% { transform: scale(1.16); opacity: 0; }
+      }
+      @keyframes beamDrift {
+        0%, 100% { transform: translateX(-22px); opacity: 0.52; }
+        50% { transform: translateX(22px); opacity: 0.88; }
+      }
+      @keyframes rainFallA {
+        0% { transform: translate(0px, -180px); }
+        100% { transform: translate(-48px, 240px); }
+      }
+      @keyframes rainFallB {
+        0% { transform: translate(0px, -220px); }
+        100% { transform: translate(-58px, 260px); }
+      }
+      @keyframes beaconBlinkA {
+        0%, 100% { opacity: 0.2; }
+        50% { opacity: 0.9; }
+      }
+      @keyframes beaconBlinkB {
+        0%, 100% { opacity: 0.85; }
+        50% { opacity: 0.18; }
+      }
+      .sonar-glow { animation: sonarBreathe 16s ease-in-out infinite; }
+      .sonar-wave {
+        transform-origin: 800px -120px;
+        animation: sonarRingSweep 14s ease-out infinite;
+      }
+      .light-shaft { animation: beamDrift 26s ease-in-out infinite; }
+      .rain-a { animation: rainFallA 4.4s linear infinite; }
+      .rain-b { animation: rainFallB 6.0s linear infinite; animation-delay: -2.4s; }
+      .beacon-a { animation: beaconBlinkA 5.2s ease-in-out infinite; }
+      .beacon-b { animation: beaconBlinkB 6.4s ease-in-out infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .sonar-glow, .sonar-wave, .light-shaft, .rain-a, .rain-b, .beacon-a, .beacon-b {
+          animation: none;
+        }
+      }
+    </style>
+
+    <!-- Applied Sciences Bat-Bunker Zenith Sonar Illumination -->
+    <radialGradient id="topSonar" cx="50%" cy="-8%" r="64%">
+      <stop offset="0%" stop-color="#5a97cf" stop-opacity="0.16"/>
+      <stop offset="40%" stop-color="#284668" stop-opacity="0.075"/>
+      <stop offset="100%" stop-color="#0a0d12" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Distant Gotham Sodium-Amber Horizon Warmth in Bottom-Right Flank -->
+    <radialGradient id="amberHaze" cx="94%" cy="98%" r="44%">
+      <stop offset="0%" stop-color="#d6a33c" stop-opacity="0.07"/>
+      <stop offset="52%" stop-color="#9e7424" stop-opacity="0.025"/>
+      <stop offset="100%" stop-color="#0a0d12" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Faint Counter-Glow in Bottom-Left Flank -->
+    <radialGradient id="leftSteelHaze" cx="6%" cy="96%" r="42%">
+      <stop offset="0%" stop-color="#558ec4" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#0a0d12" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="shaftGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#79b8ec" stop-opacity="0"/>
+      <stop offset="46%" stop-color="#79b8ec" stop-opacity="0.036"/>
+      <stop offset="55%" stop-color="#b8d9f5" stop-opacity="0.048"/>
+      <stop offset="100%" stop-color="#79b8ec" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="rainGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#92cbf5" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#b4dcfa" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#92cbf5" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Precision Carbon-Kevlar Micro-Weave + Applied Sciences Sonar Dots -->
+    <pattern id="kevlarGrid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M0,48 L48,0 M-12,12 L12,-12 M36,60 L60,36" stroke="#7ea8d1" stroke-opacity="0.048" stroke-width="0.75"/>
+      <path d="M0,0 L48,48 M-12,36 L12,60 M36,-12 L60,12" stroke="#7ea8d1" stroke-opacity="0.028" stroke-width="0.6"/>
+      <circle cx="24" cy="24" r="0.85" fill="#92cbf5" fill-opacity="0.09"/>
+    </pattern>
+
+    <!-- Keep center reading column ultra-pure; concentrate texture & sonar depth in outer flanks -->
+    <radialGradient id="edgeFade" cx="50%" cy="48%" r="56%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="56%" stop-color="#ffffff" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.96"/>
+    </radialGradient>
+    <mask id="marginMask">
+      <rect width="1600" height="1000" fill="url(#edgeFade)"/>
+    </mask>
+
+    <!-- Strictly flank-only mask for rain so assistant text column has zero visual noise -->
+    <linearGradient id="flankMaskGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="19%" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="30%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="70%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="81%" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.95"/>
+    </linearGradient>
+    <mask id="flankMask">
+      <rect width="1600" height="1000" fill="url(#flankMaskGrad)"/>
+    </mask>
+
+    <filter id="bunkerGrain" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="2" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+  </defs>
+
+  <!-- 1. Base Obsidian-Slate Canvas matching #0a0d12 background seed -->
+  <rect width="1600" height="1000" fill="#0a0d12"/>
+
+  <!-- 2. Carbon-Kevlar Micro-Weave Masked Away From Reading Center -->
+  <rect width="1600" height="1000" fill="url(#kevlarGrid)" mask="url(#marginMask)"/>
+
+  <!-- 3. Atmospheric Bat-Bunker Glows -->
+  <rect class="sonar-glow" width="1600" height="1000" fill="url(#topSonar)"/>
+  <rect width="1600" height="1000" fill="url(#amberHaze)"/>
+  <rect width="1600" height="1000" fill="url(#leftSteelHaze)"/>
+
+  <!-- 4. Applied Sciences Concentric Sonar Range Arcs (Ultra-Subtle Tactical Telemetry) -->
+  <g fill="none" stroke="#79b8ec" mask="url(#marginMask)">
+    <circle cx="800" cy="-120" r="460" stroke-opacity="0.1" stroke-width="1" stroke-dasharray="6 14"/>
+    <circle cx="800" cy="-120" r="690" stroke-opacity="0.08" stroke-width="1"/>
+    <circle cx="800" cy="-120" r="920" stroke-opacity="0.075" stroke-width="1" stroke-dasharray="3 18"/>
+    <circle class="sonar-wave" cx="800" cy="-120" r="580" stroke="#92cbf5" stroke-opacity="0.14" stroke-width="1.25"/>
+  </g>
+
+  <!-- 5. Whisper-Quiet Diagonal Searchlight Mist Shafts -->
+  <g class="light-shaft">
+    <polygon points="80,0 460,0 120,1000 -220,1000" fill="url(#shaftGrad)"/>
+    <polygon points="1090,0 1420,0 1120,1000 810,1000" fill="url(#shaftGrad)" opacity="0.62"/>
+  </g>
+
+  <!-- 6. Outer-Flank Animated Rain Filaments (0% Overlap With Central Reading Column) -->
+  <g mask="url(#flankMask)" stroke="url(#rainGrad)" stroke-linecap="round">
+    <g class="rain-a" stroke-opacity="0.16" stroke-width="1.05">
+      <line x1="65" y1="40" x2="42" y2="145"/>
+      <line x1="145" y1="210" x2="120" y2="325"/>
+      <line x1="230" y1="430" x2="206" y2="540"/>
+      <line x1="95" y1="620" x2="70" y2="735"/>
+      <line x1="275" y1="140" x2="252" y2="245"/>
+      <line x1="1325" y1="110" x2="1302" y2="215"/>
+      <line x1="1420" y1="290" x2="1395" y2="405"/>
+      <line x1="1520" y1="490" x2="1496" y2="600"/>
+      <line x1="1370" y1="660" x2="1345" y2="775"/>
+      <line x1="1490" y1="80" x2="1466" y2="190"/>
+    </g>
+    <g class="rain-b" stroke-opacity="0.11" stroke-width="0.9">
+      <line x1="110" y1="130" x2="84" y2="255"/>
+      <line x1="205" y1="350" x2="178" y2="475"/>
+      <line x1="48" y1="510" x2="22" y2="635"/>
+      <line x1="180" y1="730" x2="154" y2="850"/>
+      <line x1="1395" y1="180" x2="1368" y2="305"/>
+      <line x1="1555" y1="380" x2="1528" y2="505"/>
+      <line x1="1305" y1="560" x2="1278" y2="685"/>
+      <line x1="1465" y1="740" x2="1438" y2="860"/>
+    </g>
+  </g>
+
+  <!-- 7. Subtle Flank-Anchored Distant Gotham Horizon Silhouettes + Blinking Spire Beacons -->
+  <g>
+    <!-- Left Flank Skyline -->
+    <path
+      d="M0,1000 L0,896 L28,896 L28,864 L54,864 L54,828 L64,828 L64,798 L68,798 L68,828 L80,828 L80,886 L124,886 L124,852 L166,852 L166,912 L218,912 L218,882 L254,882 L254,944 L318,944 L318,1000 Z"
+      fill="#152030"
+      fill-opacity="0.56"
+    />
+    <!-- Right Flank Skyline -->
+    <path
+      d="M1282,1000 L1282,946 L1334,946 L1334,894 L1378,894 L1378,846 L1412,846 L1412,808 L1420,808 L1420,776 L1424,776 L1424,808 L1436,808 L1436,846 L1464,846 L1464,896 L1518,896 L1518,864 L1564,864 L1564,904 L1600,904 L1600,1000 Z"
+      fill="#152030"
+      fill-opacity="0.56"
+    />
+    <!-- Subtle Pulsing Aviation Beacons on Distant Flank Spires -->
+    <circle class="beacon-a" cx="66" cy="796" r="1.8" fill="#ea6b6b"/>
+    <circle class="beacon-b" cx="1422" cy="774" r="1.9" fill="#d6a33c"/>
+    <!-- Tiny Sparse Flank Window Specks -->
+    <g fill="#d6a33c" fill-opacity="0.22">
+      <rect x="38" y="914" width="5" height="2"/>
+      <rect x="138" y="886" width="6" height="2"/>
+      <rect x="1392" y="882" width="6" height="2"/>
+      <rect x="1484" y="924" width="5" height="2"/>
+    </g>
+    <g fill="#79b8ec" fill-opacity="0.24">
+      <rect x="64" y="862" width="6" height="2"/>
+      <rect x="228" y="914" width="5" height="2"/>
+      <rect x="1420" y="852" width="7" height="2"/>
+      <rect x="1536" y="892" width="6" height="2"/>
+    </g>
+  </g>
+
+  <!-- 8. Ultra-Subtle Celluloid Micro-Grain (eliminates flat banding on 4K displays) -->
+  <rect width="1600" height="1000" filter="url(#bunkerGrain)" opacity="0.02"/>
+</svg>

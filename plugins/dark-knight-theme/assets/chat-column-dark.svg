@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1200" preserveAspectRatio="none">
+  <defs>
+    <style>
+      @keyframes railPulseLeft {
+        0% { transform: translateY(-240px); opacity: 0; }
+        12% { opacity: 0.95; }
+        88% { opacity: 0.95; }
+        100% { transform: translateY(1260px); opacity: 0; }
+      }
+      @keyframes railPulseRight {
+        0% { transform: translateY(1260px); opacity: 0; }
+        12% { opacity: 0.85; }
+        88% { opacity: 0.85; }
+        100% { transform: translateY(-240px); opacity: 0; }
+      }
+      .pulse-l {
+        animation: railPulseLeft 15s linear infinite;
+      }
+      .pulse-r {
+        animation: railPulseRight 20s linear infinite;
+        animation-delay: -6.5s;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .pulse-l, .pulse-r {
+          animation: none;
+          opacity: 0;
+        }
+      }
+    </style>
+
+    <!-- Primary Applied Sciences Sonar Vertical Hairlines -->
+    <linearGradient id="railGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#79b8ec" stop-opacity="0"/>
+      <stop offset="10%" stop-color="#79b8ec" stop-opacity="0.22"/>
+      <stop offset="50%" stop-color="#92cbf5" stop-opacity="0.34"/>
+      <stop offset="90%" stop-color="#79b8ec" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#79b8ec" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Secondary Utility-Brass Avionics Major Calibration Ticks -->
+    <linearGradient id="brassTickGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d6a33c" stop-opacity="0"/>
+      <stop offset="16%" stop-color="#d6a33c" stop-opacity="0.24"/>
+      <stop offset="50%" stop-color="#e6b95c" stop-opacity="0.32"/>
+      <stop offset="84%" stop-color="#d6a33c" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#d6a33c" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Fine Sonar Minor Calibration Ticks -->
+    <linearGradient id="minorTickGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#79b8ec" stop-opacity="0"/>
+      <stop offset="22%" stop-color="#79b8ec" stop-opacity="0.18"/>
+      <stop offset="78%" stop-color="#79b8ec" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#79b8ec" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Gliding Telemetry Scan Pulses -->
+    <linearGradient id="pulseSonar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#79b8ec" stop-opacity="0"/>
+      <stop offset="48%" stop-color="#b4dfff" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#79b8ec" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="pulseBrass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d6a33c" stop-opacity="0"/>
+      <stop offset="48%" stop-color="#f0c869" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#d6a33c" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Soft Outer Column Atmospheric Edge Wash (Center x=26..974 is 100% transparent) -->
+    <linearGradient id="edgeL" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#5d96cb" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#5d96cb" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="edgeR" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0%" stop-color="#5d96cb" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#5d96cb" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Subtle Top Tactical Header Framing Rule -->
+    <linearGradient id="topRule" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#79b8ec" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#79b8ec" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#79b8ec" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle outer column edge luminescence (zero tint over prose text) -->
+  <rect x="0" y="0" width="26" height="1200" fill="url(#edgeL)"/>
+  <rect x="974" y="0" width="26" height="1200" fill="url(#edgeR)"/>
+
+  <!-- Top subtle dossier header hairline -->
+  <line x1="220" y1="3" x2="780" y2="3" stroke="url(#topRule)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+
+  <!-- Primary stretch-safe 1px Applied Sciences vertical column rails -->
+  <line x1="4" y1="0" x2="4" y2="1200" stroke="url(#railGrad)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+  <line x1="996" y1="0" x2="996" y2="1200" stroke="url(#railGrad)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+
+  <!-- Dual-cadence Avionics / Batpod HUD calibration tick rails -->
+  <line x1="9" y1="0" x2="9" y2="1200" stroke="url(#minorTickGrad)" stroke-width="1" stroke-dasharray="1 14" vector-effect="non-scaling-stroke"/>
+  <line x1="991" y1="0" x2="991" y2="1200" stroke="url(#minorTickGrad)" stroke-width="1" stroke-dasharray="1 14" vector-effect="non-scaling-stroke"/>
+
+  <line x1="12" y1="0" x2="12" y2="1200" stroke="url(#brassTickGrad)" stroke-width="1.2" stroke-dasharray="2 73" vector-effect="non-scaling-stroke"/>
+  <line x1="988" y1="0" x2="988" y2="1200" stroke="url(#brassTickGrad)" stroke-width="1.2" stroke-dasharray="2 73" vector-effect="non-scaling-stroke"/>
+
+  <!-- Quiet Gliding Sonar & Utility-Brass Scan Pulses -->
+  <line class="pulse-l" x1="4" y1="0" x2="4" y2="210" stroke="url(#pulseSonar)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+  <line class="pulse-r" x1="996" y1="0" x2="996" y2="190" stroke="url(#pulseBrass)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+</svg>
