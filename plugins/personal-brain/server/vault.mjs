@@ -114,6 +114,8 @@ export function initVault(vaultRoot, { vaultKind = "main", cliScriptPath = null 
     [
       "# Derived local index (100% rebuildable from Markdown SSOT)",
       ".brain-index/",
+      "# Optional machine-local redaction overrides (kept out of Git)",
+      ".brain/redaction.local.json",
       ".DS_Store",
       "*.tmp",
       "",
@@ -406,9 +408,16 @@ export function captureToVault(
   const yearStr = dateStr.slice(0, 4);
   const timestamp = localTimestampString(now);
 
-  // Enforce Redaction Gate before touching disk
+  // Enforce Redaction Gate across every persisted field before touching disk
   const redactionCfg = loadRedactionConfig(vaultConfig.path, vaultConfig.kind);
-  const redactionCheck = scanForRedaction([title || "", content].join("\n"), redactionCfg);
+  const redactionInput = [
+    title || "",
+    content,
+    sourceRef || "",
+    ...(Array.isArray(tags) ? tags : []),
+    idempotencyKey || "",
+  ].join("\n");
+  const redactionCheck = scanForRedaction(redactionInput, redactionCfg);
   if (!redactionCheck.ok) {
     throw new BrainError(
       `Redaction gate blocked write (${redactionCheck.violations.length} violation(s)). Desensitize before retrying.`,
@@ -595,6 +604,12 @@ export function upsertWikiDocument(
       );
     }
     existingParsed = parseMarkdownDocument(existingRaw);
+  } else if (expectedHash) {
+    throw new BrainError(
+      `Document "${safeRel}" no longer exists (deleted concurrently); omit expected_hash to recreate it.`,
+      "OPTIMISTIC_LOCK_CONFLICT",
+      { expected_hash: expectedHash, current_hash: null },
+    );
   }
 
   const mergedFm = {
@@ -712,4 +727,48 @@ export function getStagedFiles(vaultRoot) {
     .split(/\r?\n/)
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+/**
+ * Scan the actual staged Git index blobs (`git show :<relPath>`), rather than
+ * working-tree files, so cleaning a working file without re-staging cannot bypass pre-commit.
+ */
+export function checkStagedForRedaction(vaultConfig) {
+  const cfg = loadRedactionConfig(vaultConfig.path, vaultConfig.kind);
+  const staged = getStagedFiles(vaultConfig.path);
+  if (!cfg?.enabled) {
+    return { ok: true, checked_files: staged.length, findings: [] };
+  }
+
+  const findings = [];
+  for (const rel of staged) {
+    if (!rel || rel.startsWith(".brain-index/") || rel.startsWith(".brain/")) continue;
+    let buf;
+    try {
+      buf = execFileSync("git", ["-c", "core.quotepath=false", "show", `:${rel}`], {
+        cwd: vaultConfig.path,
+        maxBuffer: 20 * 1024 * 1024,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch (err) {
+      throw new BrainError(
+        `Failed to read staged Git blob for "${rel}": ${err.message}`,
+        "REDACTION_SCAN_FAILED",
+      );
+    }
+    if (buf.subarray(0, 4096).includes(0)) continue;
+    const scan = scanForRedaction(buf.toString("utf8"), cfg);
+    if (!scan.ok) {
+      findings.push({
+        rel_path: rel,
+        violations: scan.violations,
+      });
+    }
+  }
+
+  return {
+    ok: findings.length === 0,
+    checked_files: staged.length,
+    findings,
+  };
 }

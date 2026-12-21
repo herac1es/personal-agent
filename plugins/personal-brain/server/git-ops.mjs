@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { loadRedactionConfig, scanForRedaction } from "./redaction.mjs";
 import {
   BrainError,
   checkFilesForRedaction,
+  checkStagedForRedaction,
   getStagedFiles,
   resolveSafeVaultPath,
 } from "./vault.mjs";
@@ -200,45 +202,121 @@ function parsePorcelainStatus(stdout) {
   return { upstream, ahead, behind, staged, modified, deleted, untracked, conflicted };
 }
 
-function listOutgoingFiles(cwd, remote, baseBranch) {
-  const remoteBase = `${remote}/${baseBranch}`;
-  const hasRemoteBase = runCommand(
+function resolvePushSourceRef(cwd, currentBranch, targetBranch) {
+  if (targetBranch === currentBranch) {
+    return { sourceRef: "HEAD", localBranch: currentBranch, isExistingLocalBranch: true };
+  }
+  const hasLocalTarget = runCommand(
     "git",
-    ["rev-parse", "--verify", "--quiet", `refs/remotes/${remoteBase}`],
+    ["show-ref", "--verify", "--quiet", `refs/heads/${targetBranch}`],
     cwd,
     { allowFail: true },
   );
+  if (hasLocalTarget.ok) {
+    return {
+      sourceRef: `refs/heads/${targetBranch}`,
+      localBranch: targetBranch,
+      isExistingLocalBranch: true,
+    };
+  }
+  return { sourceRef: "HEAD", localBranch: currentBranch, isExistingLocalBranch: false };
+}
 
-  if (hasRemoteBase.ok) {
-    const diff = runCommand("git", ["diff", "--name-only", `${remoteBase}...HEAD`], cwd, {
-      allowFail: true,
-    });
-    if (diff.ok) {
-      return diff.stdout
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-    }
+function checkOutgoingCommitsRedaction(vaultConfig, remote, baseBranch, sourceRef = "HEAD") {
+  const cwd = vaultConfig.path;
+  const cfg = loadRedactionConfig(cwd, vaultConfig.kind);
+  if (!cfg?.enabled) {
+    return { ok: true, checked_commits: 0, checked_blobs: 0, findings: [] };
   }
 
-  const allTracked = runCommand("git", ["ls-tree", "-r", "--name-only", "HEAD"], cwd, {
-    allowFail: true,
+  // Only exclude commits verified to exist on the remote tracking base branch.
+  // On a fresh remote without refs/remotes/<remote>/<base>, scan all reachable commits.
+  let revRange = sourceRef;
+  const remoteBaseRef = `refs/remotes/${remote}/${baseBranch}`;
+  if (
+    runCommand("git", ["rev-parse", "--verify", "--quiet", remoteBaseRef], cwd, { allowFail: true })
+      .ok
+  ) {
+    revRange = `${remoteBaseRef}..${sourceRef}`;
+  }
+
+  const revList = runCommand("git", ["rev-list", revRange], cwd, {
+    errorCode: "REDACTION_SCAN_FAILED",
   });
-  if (!allTracked.ok) return [];
-  return allTracked.stdout
+  const commits = revList.stdout
     .split(/\r?\n/)
     .map((s) => s.trim())
     .filter(Boolean);
+
+  const scannedBlobs = new Set();
+  const findings = [];
+
+  for (const commitSha of commits) {
+    // Pass -m so merge-commit conflict resolutions are also enumerated against each parent.
+    const treeDiff = runCommand(
+      "git",
+      ["diff-tree", "--no-commit-id", "-m", "-r", "--raw", "--root", "--no-renames", commitSha],
+      cwd,
+      { errorCode: "REDACTION_SCAN_FAILED" },
+    );
+
+    for (const line of treeDiff.stdout.split(/\r?\n/)) {
+      if (!line.startsWith(":")) continue;
+      const tabIdx = line.indexOf("\t");
+      if (tabIdx === -1) continue;
+      const metaParts = line.slice(1, tabIdx).trim().split(/\s+/);
+      const newOid = metaParts[3];
+      const status = metaParts[4];
+      const relPath = line.slice(tabIdx + 1).trim();
+
+      if (!relPath || status === "D" || !newOid || /^0+$/.test(newOid)) continue;
+      if (relPath.startsWith(".brain-index/") || relPath.startsWith(".brain/")) continue;
+      if (scannedBlobs.has(newOid)) continue;
+      scannedBlobs.add(newOid);
+
+      let buf;
+      try {
+        buf = execFileSync("git", ["cat-file", "blob", newOid], {
+          cwd,
+          maxBuffer: 20 * 1024 * 1024,
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+      } catch (err) {
+        throw new BrainError(
+          `Failed to scan outgoing blob "${relPath}" (${newOid.slice(0, 7)}) in commit ${commitSha.slice(0, 7)}: ${err.message}`,
+          "REDACTION_SCAN_FAILED",
+        );
+      }
+      if (buf.subarray(0, 4096).includes(0)) continue;
+
+      const scan = scanForRedaction(buf.toString("utf8"), cfg);
+      if (!scan.ok) {
+        findings.push({
+          commit: commitSha.slice(0, 7),
+          rel_path: relPath,
+          blob: newOid.slice(0, 7),
+          violations: scan.violations,
+        });
+      }
+    }
+  }
+
+  return {
+    ok: findings.length === 0,
+    checked_commits: commits.length,
+    checked_blobs: scannedBlobs.size,
+    findings,
+  };
 }
 
-function countCommitsAheadOfBase(cwd, remote, baseBranch) {
+function countCommitsAheadOfBase(cwd, remote, baseBranch, sourceRef = "HEAD") {
   const candidates = [`refs/remotes/${remote}/${baseBranch}`, `refs/heads/${baseBranch}`];
   for (const ref of candidates) {
     const exists = runCommand("git", ["rev-parse", "--verify", "--quiet", ref], cwd, {
       allowFail: true,
     });
     if (exists.ok) {
-      const countRes = runCommand("git", ["rev-list", "--count", `${ref}..HEAD`], cwd, {
+      const countRes = runCommand("git", ["rev-list", "--count", `${ref}..${sourceRef}`], cwd, {
         allowFail: true,
       });
       if (countRes.ok) return Number(countRes.stdout.trim()) || 0;
@@ -467,15 +545,25 @@ export function gitCommitVault(vaultConfig, optionsOrMessage = null) {
         : {};
 
   const { message = null, paths = null, branch = null } = opts;
-  let switchedBranch = false;
+  const hasExplicitPaths = paths !== null && paths !== undefined;
+  if (hasExplicitPaths && !Array.isArray(paths)) {
+    throw new BrainError("paths must be an array of vault-relative paths.", "INVALID_PATH");
+  }
+  const scoped = hasExplicitPaths ? normalizeScopedPaths(cwd, paths) : [];
+  if (hasExplicitPaths && scoped.length === 0) {
+    throw new BrainError(
+      "paths was explicitly provided but resolved to no valid paths; omit paths for a full commit or pass non-empty relative paths.",
+      "INVALID_PATH",
+    );
+  }
 
+  let switchedBranch = false;
   if (branch) {
     const branchRes = gitBranchVault(vaultConfig, { branch, create: true });
     switchedBranch = branchRes.switched;
   }
 
   const currentBranch = getCurrentBranch(cwd);
-  const scoped = normalizeScopedPaths(cwd, paths);
 
   if (scoped.length > 0) {
     const scopedRaw = runCommand(
@@ -551,7 +639,7 @@ export function gitCommitVault(vaultConfig, optionsOrMessage = null) {
 
   runCommand("git", ["add", "-A"], cwd);
   const staged = getStagedFiles(cwd);
-  const redaction = checkFilesForRedaction(vaultConfig, staged);
+  const redaction = checkStagedForRedaction(vaultConfig);
   if (!redaction.ok) {
     runCommand("git", ["reset", "HEAD"], cwd, { allowFail: true });
     throw new BrainError(
@@ -635,35 +723,40 @@ export function gitPushVault(
     );
   }
 
-  const headSha = getHeadSha(cwd);
+  const { sourceRef, localBranch } = resolvePushSourceRef(cwd, currentBranch, targetBranch);
+  const headShaRes = runCommand("git", ["rev-parse", "--short", sourceRef], cwd, {
+    allowFail: true,
+  });
+  const headSha = headShaRes.ok ? headShaRes.stdout.trim() : null;
   if (!headSha) {
     throw new BrainError("Cannot push an empty repository with no commits.", "NO_COMMITS");
   }
 
-  // Fail-closed redaction check across outgoing commits before pushing bytes to remote
-  const outgoingFiles = listOutgoingFiles(cwd, safeRemote, defaultBranch);
-  const redaction = checkFilesForRedaction(vaultConfig, outgoingFiles);
+  // Fail-closed redaction check across every outgoing commit blob before pushing bytes to remote
+  const redaction = checkOutgoingCommitsRedaction(vaultConfig, safeRemote, defaultBranch, sourceRef);
   if (!redaction.ok) {
     throw new BrainError(
-      `Redaction gate blocked git push (${redaction.findings.length} file(s) failed).`,
+      `Redaction gate blocked git push (${redaction.findings.length} commit blob(s) failed).`,
       "REDACTION_BLOCKED",
       { findings: redaction.findings },
     );
   }
 
-  if (targetBranch === currentBranch) {
-    const args = setUpstream
-      ? ["push", "-u", safeRemote, currentBranch]
-      : ["push", safeRemote, currentBranch];
-    runCommand("git", args, cwd);
-  } else {
-    runCommand("git", ["push", safeRemote, `HEAD:refs/heads/${targetBranch}`], cwd);
-  }
+  // Always use an explicit destination refspec so remote.<name>.push rules cannot remap to main
+  const pushRefspec =
+    targetBranch === currentBranch
+      ? `refs/heads/${currentBranch}:refs/heads/${targetBranch}`
+      : `${sourceRef}:refs/heads/${targetBranch}`;
+  const pushArgs =
+    targetBranch === currentBranch && setUpstream
+      ? ["push", "-u", safeRemote, pushRefspec]
+      : ["push", safeRemote, pushRefspec];
+  runCommand("git", pushArgs, cwd);
 
   return {
     vault: vaultConfig.name,
     remote: safeRemote,
-    local_branch: currentBranch,
+    local_branch: localBranch,
     remote_branch: targetBranch,
     head_sha: headSha,
     pushed: true,
@@ -701,7 +794,8 @@ export function gitCreatePrVault(
     );
   }
 
-  const aheadCount = countCommitsAheadOfBase(cwd, safeRemote, baseBranch);
+  const { sourceRef } = resolvePushSourceRef(cwd, currentBranch, headBranch);
+  const aheadCount = countCommitsAheadOfBase(cwd, safeRemote, baseBranch, sourceRef);
   if (aheadCount === 0) {
     throw new BrainError(
       `Branch "${headBranch}" has no commits ahead of "${baseBranch}". Commit your changes first.`,
@@ -720,11 +814,10 @@ export function gitCreatePrVault(
       setUpstream: headBranch === currentBranch,
     });
   } else {
-    const outgoingFiles = listOutgoingFiles(cwd, safeRemote, baseBranch);
-    const redaction = checkFilesForRedaction(vaultConfig, outgoingFiles);
+    const redaction = checkOutgoingCommitsRedaction(vaultConfig, safeRemote, baseBranch, sourceRef);
     if (!redaction.ok) {
       throw new BrainError(
-        `Redaction gate blocked PR creation (${redaction.findings.length} file(s) failed).`,
+        `Redaction gate blocked PR creation (${redaction.findings.length} commit blob(s) failed).`,
         "REDACTION_BLOCKED",
         { findings: redaction.findings },
       );

@@ -15,9 +15,9 @@ import {
   renderMarkdownDocument,
   validateOkfFrontmatter,
 } from "../server/okf.mjs";
-import { scanForRedaction } from "../server/redaction.mjs";
+import { loadRedactionConfig, scanForRedaction } from "../server/redaction.mjs";
 import { extractQueryTerms, segmentForIndex } from "../server/tokenizer.mjs";
-import { initVault } from "../server/vault.mjs";
+import { checkStagedForRedaction, initVault } from "../server/vault.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_DIR = path.resolve(__dirname, "..", "server");
@@ -106,6 +106,29 @@ describe("OKF v0.3 parser, serializer, and dual-section builder", () => {
     const links = extractWikilinks(md);
     assert.deepEqual(links, ["有效链接", "带别名目标"]);
   });
+
+  it("parses inline flow mappings and flow sequences of mappings without silent corruption", () => {
+    const raw = [
+      "---",
+      "type: Concept",
+      "title: Flow YAML Test",
+      'sources: [{ path: "../../raw/a.md", credibility: high }, { path: "../../raw/b.md", credibility: medium }]',
+      'x-brain: { id: flow-test, domain: tech, tags: [a, b], relations: [{ target: "[[目标页]]", kind: depends_on }] }',
+      "---",
+      "",
+      "## Compiled Truth",
+      "Body text.",
+    ].join("\n");
+
+    const parsed = parseMarkdownDocument(raw);
+    assert.equal(parsed.frontmatter["x-brain"].id, "flow-test");
+    assert.equal(parsed.frontmatter["x-brain"].domain, "tech");
+    assert.deepEqual(parsed.frontmatter["x-brain"].tags, ["a", "b"]);
+    assert.equal(parsed.frontmatter["x-brain"].relations[0].target, "[[目标页]]");
+    assert.equal(parsed.frontmatter.sources.length, 2);
+    assert.equal(parsed.frontmatter.sources[0].path, "../../raw/a.md");
+    assert.equal(parsed.frontmatter.sources[1].credibility, "medium");
+  });
 });
 
 describe("Fail-closed Redaction Gate", () => {
@@ -140,6 +163,29 @@ describe("Fail-closed Redaction Gate", () => {
     const scan = scanForRedaction(clean);
     assert.equal(scan.ok, true);
     assert.equal(scan.violations.length, 0);
+  });
+
+  it("handles non-global custom regexes without hanging and merges untracked redaction.local.json", () => {
+    const tmp = makeTempDir("personal-brain-redact-");
+    try {
+      initVault(tmp, { vaultKind: "main" });
+      fs.writeFileSync(
+        path.join(tmp, ".brain", "redaction.local.json"),
+        JSON.stringify({
+          blocked_keywords: ["LocalSecretCodename"],
+          custom_regexes: [{ name: "non_global_rule", pattern: "SECRET-[0-9]+", flags: "i" }],
+        }),
+        "utf8",
+      );
+      const cfg = loadRedactionConfig(tmp, "main");
+      const scan = scanForRedaction("命中 LocalSecretCodename 与 secret-999", cfg);
+      assert.equal(scan.ok, false);
+      const rules = new Set(scan.violations.map((v) => v.rule));
+      assert.ok(rules.has("blocked_keyword:LocalSecretCodename"));
+      assert.ok(rules.has("non_global_rule"));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
 
@@ -719,7 +765,7 @@ process.exit(1);
         (err) => err.code === "NO_COMMITS_FOR_PR",
       );
 
-      // 11. Outgoing Redaction Gate blocks git_push if a secret snuck past pre-commit (--no-verify)
+      // 11. Outgoing Redaction Gate scans historical commit blobs even if later cleaned/deleted in HEAD
       fs.writeFileSync(
         path.join(mainDir, "wiki/tech/leaked.md"),
         "---\ntype: Note\ntitle: Leaked\n---\nsecret: ghp_1234567890abcdefghijklmnop\n",
@@ -727,10 +773,52 @@ process.exit(1);
       );
       execFileSync("git", ["add", "wiki/tech/leaked.md"], { cwd: mainDir });
       execFileSync("git", ["commit", "--no-verify", "-m", "simulate bypass"], { cwd: mainDir });
+      // Delete the leaked file in a follow-up commit so working tree / HEAD is clean
+      fs.rmSync(path.join(mainDir, "wiki/tech/leaked.md"));
+      execFileSync("git", ["add", "-A"], { cwd: mainDir });
+      execFileSync("git", ["commit", "-m", "delete leaked file later"], { cwd: mainDir });
       assert.throws(
         () => service.maintain({ action: "git_push", vault: "main" }),
         (err) => err.code === "REDACTION_BLOCKED",
       );
+
+      // 12. git_push / git_create_pr with explicit existing local branch while checked out on main
+      //     must push refs/heads/<branch> (NOT main's HEAD)
+      service.maintain({ action: "git_branch", vault: "main", branch: "main", create: false });
+      service.maintain({ action: "git_branch", vault: "main", branch: "brain/side-branch", base: "main" });
+      service.upsert({
+        rel_path: "wiki/tech/side-only.md",
+        frontmatter: {
+          type: "Concept",
+          title: "Side Branch Note",
+          description: "Exists only on side-branch",
+          "x-brain": { id: "side-only", domain: "tech", valid_from: "2026-12-21" },
+        },
+        compiled_truth: "SideBranchUniqueMarker",
+        timeline_entry: "Add side note.",
+      });
+      const sideCommit = service.maintain({
+        action: "git_commit",
+        vault: "main",
+        paths: ["wiki/tech/side-only.md"],
+        message: "docs(tech): add side branch note",
+      }).vaults[0];
+      // Switch back to main before pushing brain/side-branch explicitly
+      service.maintain({ action: "git_branch", vault: "main", branch: "main", create: false });
+      const sidePush = service.maintain({
+        action: "git_push",
+        vault: "main",
+        branch: "brain/side-branch",
+      }).vaults[0];
+      assert.equal(sidePush.pushed, true);
+      assert.equal(sidePush.local_branch, "brain/side-branch");
+      assert.equal(sidePush.head_sha, sideCommit.commit_sha);
+      const remoteSideSha = execFileSync(
+        "git",
+        ["rev-parse", "--short", "refs/heads/brain/side-branch"],
+        { cwd: bareRemote, encoding: "utf8" },
+      ).trim();
+      assert.equal(remoteSideSha, sideCommit.commit_sha);
     } finally {
       process.env.PATH = origPath;
       service.close();
@@ -852,6 +940,198 @@ describe("Dynamic vault path resolution and hot config reload", () => {
       else process.env.PERSONAL_BRAIN_ROOT = origRoot;
       if (origCfg === undefined) delete process.env.PERSONAL_BRAIN_CONFIG;
       else process.env.PERSONAL_BRAIN_CONFIG = origCfg;
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("covers security and edge-case regressions: staged blob check, capture metadata redaction, merge blob scan, explicit push refspec, empty paths, deleted-note conflict, sealed read isolation, dynamic mount, and timezone staleness", () => {
+    const tmp = makeTempDir("personal-brain-sec-");
+    const bareRemote = path.join(tmp, "remote.git");
+    const mainDir = path.join(tmp, "main");
+    const sealedDir = path.join(tmp, "sealed");
+    fs.mkdirSync(bareRemote, { recursive: true });
+    fs.mkdirSync(mainDir, { recursive: true });
+
+    execFileSync("git", ["init", "--bare", "-b", "main", "-q"], { cwd: bareRemote });
+    execFileSync("git", ["init", "-b", "main", "-q"], { cwd: mainDir });
+    execFileSync("git", ["config", "user.name", "Test User"], { cwd: mainDir });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: mainDir });
+    execFileSync("git", ["remote", "add", "origin", bareRemote], { cwd: mainDir });
+    initVault(mainDir, { vaultKind: "main", cliScriptPath: path.join(SERVER_DIR, "cli.mjs") });
+    fs.writeFileSync(
+      path.join(mainDir, ".brain", "redaction.local.json"),
+      JSON.stringify({ blocked_keywords: ["CorpInternalCodename"] }),
+      "utf8",
+    );
+    execFileSync("git", ["add", "-A"], { cwd: mainDir });
+    execFileSync("git", ["commit", "-m", "chore: seed"], { cwd: mainDir });
+    execFileSync("git", ["push", "-u", "origin", "main"], { cwd: mainDir });
+    execFileSync("git", ["remote", "set-head", "origin", "main"], { cwd: mainDir });
+
+    // Start BrainService with sealed vault NOT yet mounted on disk
+    const service = new BrainService({
+      defaultVault: "main",
+      vaults: {
+        main: { path: mainDir, kind: "main" },
+        sealed: { path: sealedDir, kind: "sealed", optional: true },
+      },
+    });
+
+    try {
+      // 1. capture scans source_ref and tags (not just title/content)
+      assert.throws(
+        () =>
+          service.capture({
+            kind: "session",
+            title: "Clean Title",
+            content: "Clean body text",
+            source_ref: "https://CorpInternalCodename.example/doc/1",
+          }),
+        (err) => err.code === "REDACTION_BLOCKED",
+      );
+      assert.throws(
+        () =>
+          service.capture({
+            kind: "session",
+            title: "Clean Title",
+            content: "Clean body text",
+            tags: ["CorpInternalCodename"],
+          }),
+        (err) => err.code === "REDACTION_BLOCKED",
+      );
+
+      // 2. Staged index check catches staged secret even after working tree is cleaned without re-staging
+      const dirtyRel = "wiki/tech/staged-secret.md";
+      const dirtyAbs = path.join(mainDir, dirtyRel);
+      fs.writeFileSync(dirtyAbs, "---\ntype: Note\ntitle: S\n---\nCorpInternalCodename\n", "utf8");
+      execFileSync("git", ["add", dirtyRel], { cwd: mainDir });
+      fs.writeFileSync(dirtyAbs, "---\ntype: Note\ntitle: S\n---\nclean now in working tree\n", "utf8");
+      const stagedCheck = checkStagedForRedaction({ name: "main", path: mainDir, kind: "main" });
+      assert.equal(stagedCheck.ok, false);
+      assert.equal(stagedCheck.findings[0].rel_path, dirtyRel);
+      execFileSync("git", ["reset", "HEAD", "--", dirtyRel], { cwd: mainDir });
+      fs.rmSync(dirtyAbs);
+
+      // 3. Explicit empty paths in git_commit is rejected rather than falling back to git add -A
+      assert.throws(
+        () =>
+          service.maintain({
+            action: "git_commit",
+            vault: "main",
+            paths: [""],
+            message: "should reject empty paths",
+          }),
+        (err) => err.code === "INVALID_PATH",
+      );
+
+      // 4. Upsert with expected_hash on a deleted note conflicts instead of resurrecting
+      const created = service.upsert({
+        rel_path: "wiki/tech/ephemeral.md",
+        frontmatter: {
+          type: "Concept",
+          title: "Ephemeral Note",
+          stale_after: "2026-01-01T07:00:00+08:00", // == 2025-12-31T23:00:00Z (stale at 2026-01-01T00:00:00Z)
+          "x-brain": { id: "ephemeral-note", domain: "tech", valid_from: "2025-01-01" },
+        },
+        compiled_truth: "Temporary body",
+      });
+      // 5. Timezone-aware staleness check catches 07:00+08:00 as stale at 00:00Z
+      const idx = service.getIndex("main");
+      const lintAtUtc = idx.getLintFindings("2026-01-01T00:00:00Z");
+      assert.ok(lintAtUtc.stale_documents.some((d) => d.doc_id === "main:ephemeral-note"));
+
+      fs.rmSync(path.join(mainDir, "wiki/tech/ephemeral.md"));
+      assert.throws(
+        () =>
+          service.upsert({
+            rel_path: "wiki/tech/ephemeral.md",
+            frontmatter: { type: "Concept", title: "Ephemeral Note" },
+            compiled_truth: "Should not resurrect",
+            expected_hash: created.content_hash,
+          }),
+        (err) => err.code === "OPTIMISTIC_LOCK_CONFLICT",
+      );
+
+      // 6. Dynamic mount state + unqualified brain_read must NOT leak sealed documents
+      fs.mkdirSync(sealedDir, { recursive: true });
+      initVault(sealedDir, { vaultKind: "sealed" });
+      service.upsert({
+        vault: "sealed",
+        rel_path: "wiki/life/private-key-note.md",
+        frontmatter: {
+          type: "Note",
+          title: "Sealed Only Note",
+          "x-brain": { id: "sealed-only-id", domain: "life", valid_from: "2026-12-21" },
+        },
+        compiled_truth: "Top secret vault record.",
+      });
+      // Unqualified lookup without vault='sealed' must fail NOT_FOUND
+      assert.throws(
+        () => service.read({ doc_id: "sealed-only-id" }),
+        (err) => err.code === "NOT_FOUND",
+      );
+      // Explicit vault-qualified lookup succeeds
+      const sealedRead = service.read({ doc_id: "sealed:sealed-only-id" });
+      assert.ok(sealedRead.content.includes("Top secret vault record."));
+      // Unmounting sealed directory is reflected immediately
+      fs.rmSync(sealedDir, { recursive: true, force: true });
+      assert.throws(
+        () => service.read({ doc_id: "sealed:sealed-only-id" }),
+        (err) => err.code === "VAULT_NOT_MOUNTED",
+      );
+
+      // 7. Merge-commit conflict resolution introducing a secret is caught by outgoing blob scan (-m)
+      service.maintain({ action: "git_branch", vault: "main", branch: "brain/merge-a", base: "main" });
+      fs.writeFileSync(path.join(mainDir, "wiki/tech/shared.md"), "---\ntype: Note\ntitle: Shared\n---\nline A\n", "utf8");
+      execFileSync("git", ["add", "wiki/tech/shared.md"], { cwd: mainDir });
+      execFileSync("git", ["commit", "-m", "branch a"], { cwd: mainDir });
+
+      service.maintain({ action: "git_branch", vault: "main", branch: "brain/merge-b", base: "main" });
+      fs.writeFileSync(path.join(mainDir, "wiki/tech/shared.md"), "---\ntype: Note\ntitle: Shared\n---\nline B\n", "utf8");
+      execFileSync("git", ["add", "wiki/tech/shared.md"], { cwd: mainDir });
+      execFileSync("git", ["commit", "-m", "branch b"], { cwd: mainDir });
+
+      // Merge brain/merge-a into brain/merge-b, resolving conflict with a leaked secret
+      try {
+        execFileSync("git", ["merge", "--no-commit", "brain/merge-a"], { cwd: mainDir, stdio: "ignore" });
+      } catch {
+        // Expected merge conflict
+      }
+      fs.writeFileSync(
+        path.join(mainDir, "wiki/tech/shared.md"),
+        "---\ntype: Note\ntitle: Shared\n---\nresolved with CorpInternalCodename\n",
+        "utf8",
+      );
+      execFileSync("git", ["add", "wiki/tech/shared.md"], { cwd: mainDir });
+      execFileSync("git", ["commit", "--no-verify", "-m", "merge with leaked resolution"], { cwd: mainDir });
+      assert.throws(
+        () => service.maintain({ action: "git_push", vault: "main" }),
+        (err) => err.code === "REDACTION_BLOCKED",
+      );
+
+      // 8. Explicit destination refspec prevents remote.origin.push from remapping topic branch to main
+      service.maintain({ action: "git_branch", vault: "main", branch: "brain/safe-topic", base: "main" });
+      fs.writeFileSync(path.join(mainDir, "wiki/tech/safe.md"), "---\ntype: Note\ntitle: Safe\n---\nclean\n", "utf8");
+      execFileSync("git", ["add", "wiki/tech/safe.md"], { cwd: mainDir });
+      execFileSync("git", ["commit", "-m", "clean topic commit"], { cwd: mainDir });
+      execFileSync("git", ["config", "remote.origin.push", "refs/heads/brain/safe-topic:refs/heads/main"], { cwd: mainDir });
+      const origMainSha = execFileSync("git", ["rev-parse", "refs/heads/main"], {
+        cwd: bareRemote,
+        encoding: "utf8",
+      }).trim();
+      service.maintain({ action: "git_push", vault: "main" });
+      const afterMainSha = execFileSync("git", ["rev-parse", "refs/heads/main"], {
+        cwd: bareRemote,
+        encoding: "utf8",
+      }).trim();
+      assert.equal(afterMainSha, origMainSha); // main untouched!
+      const pushedTopicSha = execFileSync("git", ["rev-parse", "refs/heads/brain/safe-topic"], {
+        cwd: bareRemote,
+        encoding: "utf8",
+      }).trim();
+      assert.ok(pushedTopicSha !== origMainSha);
+    } finally {
+      service.close();
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

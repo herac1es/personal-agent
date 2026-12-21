@@ -749,13 +749,21 @@ export class SqliteVaultIndex {
       )
       .all();
 
-    const staleDocs = db
+    const nowMs = Date.parse(nowIso);
+    const staleCandidates = db
       .prepare(
         `SELECT doc_id, rel_path, title, stale_after
          FROM documents
-         WHERE status = 'active' AND stale_after IS NOT NULL AND stale_after < ?`,
+         WHERE status = 'active' AND stale_after IS NOT NULL`,
       )
-      .all(nowIso);
+      .all();
+    const staleDocs = staleCandidates.filter((row) => {
+      const ts = Date.parse(row.stale_after);
+      if (Number.isNaN(ts) || Number.isNaN(nowMs)) {
+        return row.stale_after < nowIso;
+      }
+      return ts < nowMs;
+    });
 
     const duplicateTitles = db
       .prepare(

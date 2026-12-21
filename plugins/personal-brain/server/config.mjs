@@ -135,7 +135,8 @@ export function loadBrainConfig(options = {}) {
     checkSibling: options.checkSibling !== false,
   });
   if (detected) {
-    return buildSingleVaultConfig(detected);
+    // Watch defaultCfg so creating ~/.config/personal-brain/config.json later triggers live reload
+    return buildSingleVaultConfig(detected, defaultCfg);
   }
 
   return {

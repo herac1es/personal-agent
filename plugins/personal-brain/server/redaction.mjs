@@ -83,21 +83,54 @@ function maskPreview(str) {
 
 export function loadRedactionConfig(vaultPath, vaultKind = "main") {
   const cfgPath = path.join(vaultPath, ".brain", "redaction.json");
+  const localCfgPath = path.join(vaultPath, ".brain", "redaction.local.json");
   const base = {
     ...DEFAULT_REDACTION_CONFIG,
     enabled: vaultKind !== "sealed",
   };
-  if (!fs.existsSync(cfgPath)) return base;
+  let merged = { ...base };
 
-  const userCfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-  return {
-    ...base,
-    ...userCfg,
-    blocked_domains: Array.isArray(userCfg.blocked_domains) ? userCfg.blocked_domains : [],
-    blocked_keywords: Array.isArray(userCfg.blocked_keywords) ? userCfg.blocked_keywords : [],
-    custom_regexes: Array.isArray(userCfg.custom_regexes) ? userCfg.custom_regexes : [],
-    allowlist_patterns: Array.isArray(userCfg.allowlist_patterns) ? userCfg.allowlist_patterns : [],
-  };
+  if (fs.existsSync(cfgPath)) {
+    const userCfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    merged = {
+      ...merged,
+      ...userCfg,
+      blocked_domains: Array.isArray(userCfg.blocked_domains) ? [...userCfg.blocked_domains] : [],
+      blocked_keywords: Array.isArray(userCfg.blocked_keywords)
+        ? [...userCfg.blocked_keywords]
+        : [],
+      custom_regexes: Array.isArray(userCfg.custom_regexes) ? [...userCfg.custom_regexes] : [],
+      allowlist_patterns: Array.isArray(userCfg.allowlist_patterns)
+        ? [...userCfg.allowlist_patterns]
+        : [],
+    };
+  }
+
+  // Merge optional untracked local overrides (e.g. company-internal domains/codenames kept out of Git)
+  if (fs.existsSync(localCfgPath)) {
+    const localCfg = JSON.parse(fs.readFileSync(localCfgPath, "utf8"));
+    if (localCfg.enabled !== undefined) merged.enabled = Boolean(localCfg.enabled);
+    if (Array.isArray(localCfg.blocked_domains)) {
+      merged.blocked_domains = Array.from(
+        new Set([...merged.blocked_domains, ...localCfg.blocked_domains]),
+      );
+    }
+    if (Array.isArray(localCfg.blocked_keywords)) {
+      merged.blocked_keywords = Array.from(
+        new Set([...merged.blocked_keywords, ...localCfg.blocked_keywords]),
+      );
+    }
+    if (Array.isArray(localCfg.custom_regexes)) {
+      merged.custom_regexes = [...merged.custom_regexes, ...localCfg.custom_regexes];
+    }
+    if (Array.isArray(localCfg.allowlist_patterns)) {
+      merged.allowlist_patterns = Array.from(
+        new Set([...merged.allowlist_patterns, ...localCfg.allowlist_patterns]),
+      );
+    }
+  }
+
+  return merged;
 }
 
 function escapeRegex(literal) {
@@ -139,9 +172,11 @@ export function scanForRedaction(text, config = DEFAULT_REDACTION_CONFIG) {
 
   for (const custom of config.custom_regexes || []) {
     if (!custom?.pattern) continue;
+    const rawFlags = typeof custom.flags === "string" ? custom.flags : "gi";
+    const safeFlags = rawFlags.includes("g") ? rawFlags : `${rawFlags}g`;
     rules.push({
       name: custom.name || "custom_redaction_rule",
-      regex: new RegExp(custom.pattern, custom.flags || "gi"),
+      regex: new RegExp(custom.pattern, safeFlags),
       hint: custom.hint || "Content matched a custom redaction rule.",
     });
   }
@@ -156,6 +191,10 @@ export function scanForRedaction(text, config = DEFAULT_REDACTION_CONFIG) {
       let match;
       while ((match = rule.regex.exec(line)) !== null) {
         const matchedStr = match[0];
+        if (matchedStr.length === 0) {
+          rule.regex.lastIndex += 1;
+          continue;
+        }
         if (rule.validate && !rule.validate(matchedStr)) continue;
         if (isAllowed(matchedStr, line)) continue;
 
@@ -165,7 +204,6 @@ export function scanForRedaction(text, config = DEFAULT_REDACTION_CONFIG) {
           match_preview: maskPreview(matchedStr),
           hint: rule.hint,
         });
-        if (matchedStr.length === 0) break;
       }
     }
   }

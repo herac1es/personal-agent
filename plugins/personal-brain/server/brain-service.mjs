@@ -59,6 +59,16 @@ export class BrainService {
     }
   }
 
+  _refreshMountedState(vault) {
+    const nowMounted = fs.existsSync(vault.path) && fs.statSync(vault.path).isDirectory();
+    if (vault.mounted && !nowMounted && this.indexes.has(vault.name)) {
+      this.indexes.get(vault.name).close();
+      this.indexes.delete(vault.name);
+    }
+    vault.mounted = nowMounted;
+    return nowMounted;
+  }
+
   getVault(vaultName = null) {
     this.ensureFreshConfig();
     const configuredNames = Object.keys(this.config.vaults || {});
@@ -76,7 +86,7 @@ export class BrainService {
         "UNKNOWN_VAULT",
       );
     }
-    if (!vault.mounted) {
+    if (!this._refreshMountedState(vault)) {
       throw new BrainError(
         `Vault "${name}" is configured at ${vault.path} but currently not mounted/present.`,
         "VAULT_NOT_MOUNTED",
@@ -100,7 +110,7 @@ export class BrainService {
     }
 
     return configured.filter((v) => {
-      if (!v.mounted) return false;
+      if (!this._refreshMountedState(v)) return false;
       if (v.kind === "sealed" && !includeSealed) return false;
       return true;
     });
@@ -207,6 +217,7 @@ export class BrainService {
     let targetRelPath = relPath;
 
     if (doc_id && !targetRelPath) {
+      this.ensureFreshConfig();
       const colonIdx = doc_id.indexOf(":");
       let lookupVaults = [];
       if (colonIdx !== -1 && this.config.vaults[doc_id.slice(0, colonIdx)]) {
@@ -214,7 +225,7 @@ export class BrainService {
       } else {
         lookupVaults = this.getTargetVaults({
           vaults: targetVaultName ? [targetVaultName] : null,
-          includeSealed: true,
+          includeSealed: false,
         });
       }
 
