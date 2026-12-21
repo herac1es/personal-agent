@@ -11,10 +11,8 @@ import {
 } from "./config.mjs";
 import {
   BrainError,
-  DEFAULT_AGENT_REPO_URL,
   checkFilesForRedaction,
   checkStagedForRedaction,
-  detectPluginOriginRepoUrl,
   initVault,
   upgradeVault,
 } from "./vault.mjs";
@@ -157,7 +155,7 @@ function main() {
     const agentRepoUrl =
       typeof flags["agent-repo"] === "string"
         ? flags["agent-repo"]
-        : process.env.PERSONAL_AGENT_REPO || detectPluginOriginRepoUrl() || DEFAULT_AGENT_REPO_URL;
+        : process.env.PERSONAL_AGENT_REPO || null;
 
     const res = initVault(targetPath, {
       vaultKind,
@@ -236,7 +234,6 @@ function main() {
         typeof flags["agent-repo"] === "string"
           ? flags["agent-repo"]
           : process.env.PERSONAL_AGENT_REPO || null,
-      fallbackAgentRepoUrl: detectPluginOriginRepoUrl() || DEFAULT_AGENT_REPO_URL,
     });
     process.stdout.write(JSON.stringify(res, null, 2) + "\n");
     return;

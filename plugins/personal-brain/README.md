@@ -44,7 +44,7 @@ What this does idempotently:
 3. Remind the user to restart/open a new session to activate the `personal_brain` MCP tools.
 4. In the activated session, ask 3–5 concise questions (role/goals, collaboration preferences, current focus, optional work redaction domains for gitignored `.brain/redaction.local.json`), update `profile/*` via `brain_upsert`, and create the initial local Git commit via `brain_maintain(action: "git_commit")`. Adding a private Git remote (and optional branch protection on `main`) is completely optional and can be done anytime.
 
-> Every Vault scaffolded by this plugin includes a lightweight `scripts/bootstrap.sh` launcher (~130 lines with zero host-specific logic) that clones/updates `personal-agent` and delegates to `plugins/personal-brain/scripts/bootstrap.sh`, so moving your Vault to a new machine is also a single `./scripts/bootstrap.sh` command.
+> Every Vault scaffolded by this plugin includes a lightweight `scripts/bootstrap.sh` launcher (zero host-specific logic) that clones/updates `personal-agent` and delegates to `plugins/personal-brain/scripts/bootstrap.sh`, so moving your Vault to a new machine is also a single `./scripts/bootstrap.sh` command.
 
 ### Option B: Manual Step-by-Step Setup
 

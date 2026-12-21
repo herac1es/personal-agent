@@ -24,25 +24,6 @@ export const VAULT_TEMPLATE_VERSION = 1;
 export const DEFAULT_AGENT_REPO_URL = "https://github.com/herac1es/personal-agent.git";
 export const VAULT_TEMPLATE_DIR = path.resolve(__dirname, "..", "templates", "vault");
 
-const VAULT_DIRS = [
-  ".brain",
-  ".brain-index",
-  "profile",
-  "wiki/tech",
-  "wiki/career",
-  "wiki/projects",
-  "wiki/readings",
-  "wiki/life",
-  "wiki/people",
-  "episodic/journal",
-  "episodic/sessions",
-  "episodic/decisions",
-  "playbooks",
-  "quarantine",
-  "raw/assets",
-  "scripts",
-];
-
 const VAULT_GITKEEP_DIRS = [
   "wiki/tech",
   "wiki/career",
@@ -58,17 +39,18 @@ const VAULT_GITKEEP_DIRS = [
   "raw/assets",
 ];
 
-const REQUIRED_GITIGNORE_LINES = [
-  ".brain-index/",
-  ".brain/redaction.local.json",
-  ".DS_Store",
-  "*.tmp",
+const VAULT_DIRS = [
+  ".brain",
+  ".brain-index",
+  "profile",
+  "scripts",
+  ...VAULT_GITKEEP_DIRS,
 ];
 
 const MANAGED_TEMPLATE_FILES = [
-  { template: "AGENTS.md.tmpl", target: "AGENTS.md", mode: 0o644 },
-  { template: "README.md.tmpl", target: "README.md", mode: 0o644 },
-  { template: "scripts/bootstrap.sh.tmpl", target: "scripts/bootstrap.sh", mode: 0o755 },
+  { template: "AGENTS.md.tmpl", target: "AGENTS.md" },
+  { template: "README.md.tmpl", target: "README.md" },
+  { template: "scripts/bootstrap.sh.tmpl", target: "scripts/bootstrap.sh", executable: true },
 ];
 
 const SEED_TEMPLATE_FILES = [
@@ -79,10 +61,17 @@ const SEED_TEMPLATE_FILES = [
 
 function normalizeAgentRepoUrl(url) {
   if (typeof url !== "string" || !url.trim()) return DEFAULT_AGENT_REPO_URL;
-  return url.trim().replace(/^(https?:\/\/)[^/@]+@/, "$1");
+  const sanitized = url.trim().replace(/^(https?:\/\/)[^/?#]+@/, "$1");
+  if (/^-|[\s"'`\\${}\0]/.test(sanitized)) {
+    throw new BrainError(
+      `Invalid agentRepoUrl "${url}": must not start with "-" or contain whitespace or shell metacharacters.`,
+      "INVALID_ARGUMENT",
+    );
+  }
+  return sanitized;
 }
 
-export function detectPluginOriginRepoUrl() {
+function detectPluginOriginRepoUrl() {
   const agentRoot = path.resolve(__dirname, "..", "..", "..");
   if (!fs.existsSync(path.join(agentRoot, ".git"))) return null;
   try {
@@ -104,7 +93,9 @@ function extractVaultAgentRepoUrl(vaultRoot) {
   if (!fs.existsSync(bootstrapPath)) return null;
   try {
     const content = fs.readFileSync(bootstrapPath, "utf8");
-    const match = content.match(/AGENT_REPO_URL="\$\{PERSONAL_AGENT_REPO:-([^}]+)\}"/);
+    const match =
+      content.match(/DEFAULT_AGENT_REPO_URL="([^"]+)"/) ||
+      content.match(/AGENT_REPO_URL="\$\{PERSONAL_AGENT_REPO:-([^}]+)\}"/);
     if (match && match[1] && !match[1].includes("{{")) {
       return normalizeAgentRepoUrl(match[1]);
     }
@@ -120,7 +111,7 @@ function deriveAgentRepoWebUrl(repoUrl) {
   if (sshScp) {
     return `https://${sshScp[1]}/${sshScp[2]}`;
   }
-  const sshProto = url.match(/^ssh:\/\/(?:[^@]+@)?([^/]+)\/(.+?)(?:\.git)?$/);
+  const sshProto = url.match(/^ssh:\/\/(?:[^@]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?$/);
   if (sshProto) {
     return `https://${sshProto[1]}/${sshProto[2]}`;
   }
@@ -146,16 +137,9 @@ function buildDefaultSchemaObject() {
 }
 
 function mergeUniqueStrings(existingList, defaultList) {
-  const merged = [];
-  const seen = new Set();
-  for (const item of [...(Array.isArray(existingList) ? existingList : []), ...defaultList]) {
-    const val = String(item);
-    if (!seen.has(val)) {
-      seen.add(val);
-      merged.push(val);
-    }
-  }
-  return merged;
+  return Array.from(
+    new Set([...(Array.isArray(existingList) ? existingList : []), ...defaultList].map(String)),
+  );
 }
 
 function mergeVaultSchema(existing) {
@@ -176,9 +160,14 @@ function mergeVaultSchema(existing) {
 }
 
 function mergeGitignore(existingText, templateText) {
+  const requiredLines = templateText
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"));
   const normalized = existingText.replace(/\r\n/g, "\n");
   const existingSet = new Set(normalized.split("\n").map((line) => line.trim()));
-  const missing = REQUIRED_GITIGNORE_LINES.filter((line) => !existingSet.has(line));
+  const missing = requiredLines.filter((line) => !existingSet.has(line));
   if (missing.length === 0) {
     return { content: existingText, changed: false };
   }
@@ -280,23 +269,24 @@ export function initVault(
     vaultKind = "main",
     cliScriptPath = null,
     gitInit = false,
-    agentRepoUrl = DEFAULT_AGENT_REPO_URL,
+    agentRepoUrl = null,
   } = {},
 ) {
   const root = path.resolve(vaultRoot);
-  const repoUrl = normalizeAgentRepoUrl(agentRepoUrl);
+  const repoUrl = normalizeAgentRepoUrl(
+    agentRepoUrl || detectPluginOriginRepoUrl() || DEFAULT_AGENT_REPO_URL,
+  );
 
   for (const dir of VAULT_DIRS) {
     fs.mkdirSync(path.join(root, dir), { recursive: true });
   }
 
   const createdFiles = [];
-  const writeIfMissing = (relPath, content, mode = null) => {
+  const writeIfMissing = (relPath, content, executable = false) => {
     const abs = path.join(root, relPath);
     if (fs.existsSync(abs)) return;
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, content, mode ? { encoding: "utf8", mode } : "utf8");
-    if (mode) fs.chmodSync(abs, mode);
+    fs.writeFileSync(abs, content, "utf8");
+    if (executable) fs.chmodSync(abs, 0o755);
     createdFiles.push(relPath);
   };
 
@@ -304,23 +294,11 @@ export function initVault(
   writeIfMissing(".brain/schema.json", JSON.stringify(buildDefaultSchemaObject(), null, 2) + "\n");
   writeIfMissing(
     ".brain/redaction.json",
-    JSON.stringify(
-      {
-        ...DEFAULT_REDACTION_CONFIG,
-        enabled: vaultKind !== "sealed",
-        blocked_domains: [],
-        blocked_keywords: [],
-        custom_regexes: [],
-        allowlist_patterns: [],
-      },
-      null,
-      2,
-    ) + "\n",
+    JSON.stringify({ ...DEFAULT_REDACTION_CONFIG, enabled: vaultKind !== "sealed" }, null, 2) + "\n",
   );
 
-  const today = localDateString();
   const templateVars = {
-    TODAY: today,
+    TODAY: localDateString(),
     AGENT_REPO_URL: repoUrl,
     AGENT_REPO_WEB_URL: deriveAgentRepoWebUrl(repoUrl),
   };
@@ -329,7 +307,7 @@ export function initVault(
     writeIfMissing(
       entry.target,
       renderVaultTemplate(entry.template, templateVars),
-      entry.mode,
+      Boolean(entry.executable),
     );
   }
 
@@ -337,9 +315,11 @@ export function initVault(
     writeIfMissing(entry.target, renderVaultTemplate(entry.template, templateVars));
   }
 
-  // Add .gitkeep to empty leaf dirs so Git preserves the scaffold cleanly
+  // Add .gitkeep only to empty leaf dirs so populated vaults stay clean on recovery
   for (const leaf of VAULT_GITKEEP_DIRS) {
-    writeIfMissing(`${leaf}/.gitkeep`, "");
+    if (fs.readdirSync(path.join(root, leaf)).length === 0) {
+      writeIfMissing(`${leaf}/.gitkeep`, "");
+    }
   }
 
   let gitInitialized = false;
@@ -403,7 +383,6 @@ export function upgradeVault(
     dryRun = false,
     cliScriptPath = null,
     agentRepoUrl = null,
-    fallbackAgentRepoUrl = DEFAULT_AGENT_REPO_URL,
   } = {},
 ) {
   const root = path.resolve(vaultRoot);
@@ -412,7 +391,10 @@ export function upgradeVault(
   }
 
   const repoUrl = normalizeAgentRepoUrl(
-    agentRepoUrl || extractVaultAgentRepoUrl(root) || fallbackAgentRepoUrl,
+    agentRepoUrl ||
+      extractVaultAgentRepoUrl(root) ||
+      detectPluginOriginRepoUrl() ||
+      DEFAULT_AGENT_REPO_URL,
   );
   const before = getVaultTemplateStatus(root);
   const createdDirs = [];
@@ -450,7 +432,6 @@ export function upgradeVault(
   if (!fs.existsSync(schemaAbs)) {
     createdFiles.push(".brain/schema.json");
     if (!dryRun) {
-      fs.mkdirSync(path.dirname(schemaAbs), { recursive: true });
       fs.writeFileSync(schemaAbs, JSON.stringify(buildDefaultSchemaObject(), null, 2) + "\n", "utf8");
     }
   } else {
@@ -479,21 +460,10 @@ export function upgradeVault(
   if (!fs.existsSync(redactionAbs)) {
     createdFiles.push(".brain/redaction.json");
     if (!dryRun) {
-      fs.mkdirSync(path.dirname(redactionAbs), { recursive: true });
       fs.writeFileSync(
         redactionAbs,
-        JSON.stringify(
-          {
-            ...DEFAULT_REDACTION_CONFIG,
-            enabled: vaultKind !== "sealed",
-            blocked_domains: [],
-            blocked_keywords: [],
-            custom_regexes: [],
-            allowlist_patterns: [],
-          },
-          null,
-          2,
-        ) + "\n",
+        JSON.stringify({ ...DEFAULT_REDACTION_CONFIG, enabled: vaultKind !== "sealed" }, null, 2) +
+          "\n",
         "utf8",
       );
     }
@@ -503,7 +473,6 @@ export function upgradeVault(
 
   // Managed architecture/governance files (AGENTS.md, README.md, scripts/bootstrap.sh)
   const templateVars = {
-    TODAY: localDateString(),
     AGENT_REPO_URL: repoUrl,
     AGENT_REPO_WEB_URL: deriveAgentRepoWebUrl(repoUrl),
   };
@@ -513,19 +482,17 @@ export function upgradeVault(
     if (!fs.existsSync(abs)) {
       createdFiles.push(entry.target);
       if (!dryRun) {
-        fs.mkdirSync(path.dirname(abs), { recursive: true });
-        fs.writeFileSync(abs, rendered, entry.mode ? { encoding: "utf8", mode: entry.mode } : "utf8");
-        if (entry.mode) fs.chmodSync(abs, entry.mode);
+        fs.writeFileSync(abs, rendered, "utf8");
+        if (entry.executable) fs.chmodSync(abs, 0o755);
       }
     } else {
       const existing = fs.readFileSync(abs, "utf8");
-      const stat = fs.statSync(abs);
-      const needsExec = entry.mode === 0o755 && (stat.mode & 0o111) === 0;
+      const needsExec = entry.executable && (fs.statSync(abs).mode & 0o111) === 0;
       if (existing !== rendered || needsExec) {
         updatedFiles.push(entry.target);
         if (!dryRun) {
-          fs.writeFileSync(abs, rendered, entry.mode ? { encoding: "utf8", mode: entry.mode } : "utf8");
-          if (entry.mode) fs.chmodSync(abs, entry.mode);
+          fs.writeFileSync(abs, rendered, "utf8");
+          if (entry.executable) fs.chmodSync(abs, 0o755);
         }
       } else {
         unchangedFiles.push(entry.target);
@@ -533,17 +500,14 @@ export function upgradeVault(
     }
   }
 
-  // Add missing .gitkeep files in empty leaf dirs without touching populated dirs
+  // Add .gitkeep only to empty leaf dirs without touching populated dirs
   for (const leaf of VAULT_GITKEEP_DIRS) {
     const leafAbs = path.join(root, leaf);
     const isEmpty = !fs.existsSync(leafAbs) || fs.readdirSync(leafAbs).length === 0;
-    const gitkeepRel = `${leaf}/.gitkeep`;
-    const gitkeepAbs = path.join(root, gitkeepRel);
-    if (isEmpty && !fs.existsSync(gitkeepAbs)) {
-      createdFiles.push(gitkeepRel);
+    if (isEmpty) {
+      createdFiles.push(`${leaf}/.gitkeep`);
       if (!dryRun) {
-        fs.mkdirSync(leafAbs, { recursive: true });
-        fs.writeFileSync(gitkeepAbs, "", "utf8");
+        fs.writeFileSync(path.join(leafAbs, ".gitkeep"), "", "utf8");
       }
     }
   }

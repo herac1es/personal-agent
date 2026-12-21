@@ -1187,35 +1187,54 @@ describe("Vault template scaffold, upgrade, and bootstrap end-to-end", () => {
       assert.equal(tmplStatus.current_version, VAULT_TEMPLATE_VERSION);
       assert.deepEqual(tmplStatus.missing_managed_files, []);
 
-      // Credential-bearing HTTPS repo URLs must have userinfo stripped before writing templates
+      // Credential-bearing HTTPS repo URLs (including '@' in username/password) must have full userinfo stripped
       const tokenVault = path.join(tmp, "token-url-vault");
       initVault(tokenVault, {
         vaultKind: "main",
-        agentRepoUrl: "https://ghp_1234567890abcdefghijklmnop@github.com/alice/personal-agent.git",
+        agentRepoUrl: "https://alice@company.com:ghp_1234567890abcdefghijklmnop@github.com/alice/personal-agent.git",
       });
       const tokenBootstrap = fs.readFileSync(path.join(tokenVault, "scripts", "bootstrap.sh"), "utf8");
       const tokenReadme = fs.readFileSync(path.join(tokenVault, "README.md"), "utf8");
       assert.equal(tokenBootstrap.includes("ghp_"), false);
+      assert.equal(tokenBootstrap.includes("alice@company.com"), false);
       assert.equal(tokenReadme.includes("ghp_"), false);
       assert.ok(tokenBootstrap.includes("https://github.com/alice/personal-agent.git"));
       assert.ok(tokenReadme.includes("https://github.com/alice/personal-agent"));
 
-      // Upgrading a vault preserves its custom/SSH agentRepoUrl unless explicitly overridden
+      // Shell metacharacters or leading '-' in agentRepoUrl are rejected at the trust boundary
+      assert.throws(
+        () => initVault(path.join(tmp, "bad-url-1"), { agentRepoUrl: "https://example.com/$(whoami).git" }),
+        (err) => err.code === "INVALID_ARGUMENT",
+      );
+      assert.throws(
+        () => initVault(path.join(tmp, "bad-url-2"), { agentRepoUrl: "--upload-pack=evil" }),
+        (err) => err.code === "INVALID_ARGUMENT",
+      );
+
+      // SSH URLs (including ssh://host:port) derive clean HTTPS web links and are preserved across upgrades
       const sshVault = path.join(tmp, "ssh-url-vault");
       initVault(sshVault, {
         vaultKind: "main",
-        agentRepoUrl: "git@github.com:alice/personal-agent.git",
+        agentRepoUrl: "ssh://git@gitlab.example.com:2222/alice/personal-agent.git",
       });
       const sshReadmeBefore = fs.readFileSync(path.join(sshVault, "README.md"), "utf8");
-      assert.ok(sshReadmeBefore.includes("https://github.com/alice/personal-agent)"));
-      assert.ok(sshReadmeBefore.includes("git clone git@github.com:alice/personal-agent.git"));
+      assert.ok(sshReadmeBefore.includes("https://gitlab.example.com/alice/personal-agent)"));
+      assert.ok(sshReadmeBefore.includes("git clone ssh://git@gitlab.example.com:2222/alice/personal-agent.git"));
       const sshUpgrade = upgradeVault(sshVault, { dryRun: false });
       assert.deepEqual(sshUpgrade.updated_files, []);
       assert.ok(
         fs.readFileSync(path.join(sshVault, "scripts", "bootstrap.sh"), "utf8").includes(
-          "git@github.com:alice/personal-agent.git",
+          "ssh://git@gitlab.example.com:2222/alice/personal-agent.git",
         ),
       );
+
+      // Re-running initVault on an already-populated vault does not recreate deleted .gitkeep files
+      const populatedDir = path.join(tmp, "populated-vault");
+      fs.mkdirSync(path.join(populatedDir, "wiki", "tech"), { recursive: true });
+      fs.writeFileSync(path.join(populatedDir, "wiki", "tech", "existing.md"), "---\ntype: Note\ntitle: Existing\n---\n\nHi\n", "utf8");
+      initVault(populatedDir, { vaultKind: "main" });
+      assert.equal(fs.existsSync(path.join(populatedDir, "wiki", "tech", ".gitkeep")), false);
+      assert.equal(fs.existsSync(path.join(populatedDir, "wiki", "life", ".gitkeep")), true);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -1393,8 +1412,8 @@ describe("Vault template scaffold, upgrade, and bootstrap end-to-end", () => {
       );
       assert.match(sealedOut, /"vault": "sealed"/);
 
-      // 3. Thin Vault launcher --help works without cloning when agent-dir does not exist
-      const helpOut = execFileSync(
+      // 3. Thin Vault launcher --help prints launcher usage regardless of whether agent-dir exists
+      const helpOutMissing = execFileSync(
         "bash",
         [
           path.join(vaultDir, "scripts", "bootstrap.sh"),
@@ -1404,8 +1423,22 @@ describe("Vault template scaffold, upgrade, and bootstrap end-to-end", () => {
         ],
         { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
       );
-      assert.match(helpOut, /Thin Vault launcher/);
+      assert.match(helpOutMissing, /Thin Vault launcher/);
+      assert.match(helpOutMissing, /Usage: \.\/scripts\/bootstrap\.sh/);
       assert.equal(fs.existsSync(path.join(tmp, "nonexistent-agent")), false);
+
+      const helpOutExisting = execFileSync(
+        "bash",
+        [
+          path.join(vaultDir, "scripts", "bootstrap.sh"),
+          "--agent-dir",
+          agentRoot,
+          "--help",
+        ],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+      );
+      assert.match(helpOutExisting, /Thin Vault launcher/);
+      assert.match(helpOutExisting, /Usage: \.\/scripts\/bootstrap\.sh/);
 
       // 4. Linked Git worktree is refused by bootstrap guard
       execFileSync("git", ["config", "user.name", "Test User"], { cwd: vaultDir });

@@ -38,14 +38,13 @@ Options:
                         none (skip host plugin installation)
                         or comma-separated subset, e.g. antigravity,codex
   --no-git-init         Do not automatically run git init if the target Vault is not a Git repo
-  --no-pull             Accepted for Vault launcher compatibility (no-op here)
   --test                Also run personal-brain unit/MCP tests after setup
   -h, --help            Show this help message
 EOF
 }
 
 require_arg() {
-  if [[ "$2" -lt 2 || -z "${3:-}" ]]; then
+  if [[ -z "${2:-}" ]]; then
     echo "[bootstrap] ERROR: Option $1 requires a value." >&2
     usage >&2
     exit 1
@@ -54,81 +53,46 @@ require_arg() {
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --*=*) set -- "${1%%=*}" "${1#*=}" ${2+"${@:2}"} ;;
+  esac
+  case "$1" in
     --vault-dir)
-      require_arg "$1" "$#" "${2:-}"
+      require_arg "$1" "${2:-}"
       VAULT_DIR="$2"
       shift 2
       ;;
-    --vault-dir=*)
-      VAULT_DIR="${1#*=}"
-      [[ -n "$VAULT_DIR" ]] || { echo "[bootstrap] ERROR: Option --vault-dir requires a value." >&2; exit 1; }
-      shift
-      ;;
     --vault-name)
-      require_arg "$1" "$#" "${2:-}"
+      require_arg "$1" "${2:-}"
       VAULT_NAME="$2"
       shift 2
       ;;
-    --vault-name=*)
-      VAULT_NAME="${1#*=}"
-      [[ -n "$VAULT_NAME" ]] || { echo "[bootstrap] ERROR: Option --vault-name requires a value." >&2; exit 1; }
-      shift
-      ;;
     --vault-kind)
-      require_arg "$1" "$#" "${2:-}"
+      require_arg "$1" "${2:-}"
       VAULT_KIND="$2"
       shift 2
       ;;
-    --vault-kind=*)
-      VAULT_KIND="${1#*=}"
-      [[ -n "$VAULT_KIND" ]] || { echo "[bootstrap] ERROR: Option --vault-kind requires a value." >&2; exit 1; }
-      shift
-      ;;
     --agent-dir)
-      require_arg "$1" "$#" "${2:-}"
+      require_arg "$1" "${2:-}"
       AGENT_DIR="$2"
       shift 2
       ;;
-    --agent-dir=*)
-      AGENT_DIR="${1#*=}"
-      [[ -n "$AGENT_DIR" ]] || { echo "[bootstrap] ERROR: Option --agent-dir requires a value." >&2; exit 1; }
-      shift
-      ;;
     --agent-repo)
-      require_arg "$1" "$#" "${2:-}"
+      require_arg "$1" "${2:-}"
       AGENT_REPO_URL="$2"
       shift 2
       ;;
-    --agent-repo=*)
-      AGENT_REPO_URL="${1#*=}"
-      [[ -n "$AGENT_REPO_URL" ]] || { echo "[bootstrap] ERROR: Option --agent-repo requires a value." >&2; exit 1; }
-      shift
-      ;;
     --config)
-      require_arg "$1" "$#" "${2:-}"
+      require_arg "$1" "${2:-}"
       CONFIG_FILE="$2"
       shift 2
       ;;
-    --config=*)
-      CONFIG_FILE="${1#*=}"
-      [[ -n "$CONFIG_FILE" ]] || { echo "[bootstrap] ERROR: Option --config requires a value." >&2; exit 1; }
-      shift
-      ;;
     --hosts)
-      require_arg "$1" "$#" "${2:-}"
+      require_arg "$1" "${2:-}"
       HOSTS="$2"
       shift 2
       ;;
-    --hosts=*)
-      HOSTS="${1#*=}"
-      [[ -n "$HOSTS" ]] || { echo "[bootstrap] ERROR: Option --hosts requires a value." >&2; exit 1; }
-      shift
-      ;;
     --no-git-init)
       DO_GIT_INIT=0
-      shift
-      ;;
-    --no-pull)
       shift
       ;;
     --test)
@@ -210,31 +174,14 @@ if [[ ! -f "$CLI_SCRIPT" ]]; then
   exit 1
 fi
 
-# Detect default AGENT_REPO_URL from personal-agent origin remote when not explicitly set
-# Strip any embedded HTTP(S) userinfo/token before persisting into Git-tracked vault templates.
-if [[ -z "$AGENT_REPO_URL" ]]; then
-  ORIGIN_URL="$(git -C "$AGENT_DIR" remote get-url origin 2>/dev/null || true)"
-  case "$ORIGIN_URL" in
-    https://*|http://*)
-      AGENT_REPO_URL="$(printf '%s' "$ORIGIN_URL" | sed -E 's#^(https?://)[^/@]+@#\1#')"
-      ;;
-    git@*|ssh://*)
-      AGENT_REPO_URL="$ORIGIN_URL"
-      ;;
-    *)
-      AGENT_REPO_URL="https://github.com/herac1es/personal-agent.git"
-      ;;
-  esac
-fi
-
-# Expand leading ~ in VAULT_DIR and resolve to an absolute path
+# Expand leading ~ in VAULT_DIR
 if [[ "$VAULT_DIR" == "~" ]]; then
   VAULT_DIR="$HOME"
 elif [[ "$VAULT_DIR" == "~/"* ]]; then
   VAULT_DIR="$HOME/${VAULT_DIR#~/}"
 fi
 
-# 1b. Guard against accidentally registering a temporary Git linked worktree as global main vault
+# Guard against accidentally registering a temporary Git linked worktree as global vault
 if [[ -f "$VAULT_DIR/.git" ]]; then
   GIT_COMMON_RAW="$(cd "$VAULT_DIR" && git rev-parse --git-common-dir 2>/dev/null || true)"
   PRIMARY_VAULT=""
@@ -259,9 +206,11 @@ INIT_ARGS=(
   --path "$VAULT_DIR"
   --name "$VAULT_NAME"
   --kind "$VAULT_KIND"
-  --agent-repo "$AGENT_REPO_URL"
   --set-config
 )
+if [[ -n "$AGENT_REPO_URL" ]]; then
+  INIT_ARGS+=(--agent-repo "$AGENT_REPO_URL")
+fi
 if [[ "$DO_GIT_INIT" -eq 0 ]]; then
   INIT_ARGS+=(--no-git-init)
 fi
