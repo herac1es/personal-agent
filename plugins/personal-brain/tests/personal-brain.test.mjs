@@ -571,13 +571,42 @@ describe("Git versioning, root-meta exclusion, protected-main guardrails, and PR
       }).vaults[0];
       assert.equal(commitBeta.committed, true);
 
+      // Regression: scoped git_commit on a modified tracked file (" M path") must preserve
+      // full path (no leading-space trim bug) and enforce Redaction Gate before staging
+      const alphaAbs = path.join(mainDir, "wiki/tech/alpha-note.md");
+      const alphaOrig = fs.readFileSync(alphaAbs, "utf8");
+      fs.writeFileSync(
+        alphaAbs,
+        alphaOrig + "\nleaked: ghp_1234567890abcdefghijklmnop\n",
+        "utf8",
+      );
+      assert.throws(
+        () =>
+          service.maintain({
+            action: "git_commit",
+            vault: "main",
+            paths: ["wiki/tech/alpha-note.md"],
+            message: "should be blocked by redaction",
+          }),
+        (err) => err.code === "REDACTION_BLOCKED",
+      );
+      fs.writeFileSync(alphaAbs, alphaOrig + "\n补充一条脱敏备注。\n", "utf8");
+      const commitAlphaMod = service.maintain({
+        action: "git_commit",
+        vault: "main",
+        paths: ["wiki/tech/alpha-note.md"],
+        message: "docs(tech): update alpha note",
+      }).vaults[0];
+      assert.deepEqual(commitAlphaMod.files_changed, ["wiki/tech/alpha-note.md"]);
+
       const alphaLog = service.maintain({
         action: "git_log",
         vault: "main",
         path: "wiki/tech/alpha-note.md",
       }).vaults[0];
-      assert.equal(alphaLog.commits.length, 1);
-      assert.equal(alphaLog.commits[0].subject, "docs(tech): add alpha note");
+      assert.equal(alphaLog.commits.length, 2);
+      assert.equal(alphaLog.commits[0].subject, "docs(tech): update alpha note");
+      assert.equal(alphaLog.commits[1].subject, "docs(tech): add alpha note");
 
       // 6. git_revert removes beta-note.md AND immediately updates SQLite search index
       assert.equal(service.search({ query: "BetaUniqueKeyword" }).results.length, 1);

@@ -478,13 +478,13 @@ export function gitCommitVault(vaultConfig, optionsOrMessage = null) {
   const scoped = normalizeScopedPaths(cwd, paths);
 
   if (scoped.length > 0) {
-    const scopedStatus = runCommand(
+    const scopedRaw = runCommand(
       "git",
       ["status", "--porcelain=v1", "-uall", "--", ...scoped],
       cwd,
-    ).stdout.trim();
+    ).stdout;
 
-    if (!scopedStatus) {
+    if (!scopedRaw.trim()) {
       return {
         vault: vaultConfig.name,
         branch: currentBranch,
@@ -494,9 +494,10 @@ export function gitCommitVault(vaultConfig, optionsOrMessage = null) {
       };
     }
 
-    // Collect actual file paths matched under scoped paths (expands directories)
+    // Collect actual file paths matched under scoped paths (preserve leading status column space!)
     const changedPaths = [];
-    for (const line of scopedStatus.split(/\r?\n/).filter(Boolean)) {
+    for (const line of scopedRaw.split(/\r?\n/)) {
+      if (!line.trim()) continue;
       let fp = line.slice(3).trim();
       const arrow = fp.indexOf(" -> ");
       if (arrow !== -1) fp = fp.slice(arrow + 4);
