@@ -11,6 +11,7 @@ Personal Antigravity / Claude Code / Codex plugins and agent customizations.
 | [`plugins/codex-subagent`](./plugins/codex-subagent/README.md) | Yes | Yes | Blocked (anti-recursion) | Local OpenAI Codex collaborator plugin communicating over `codex app-server --listen stdio://` via a zero-dependency Node.js MCP bridge with fail-closed recursion guards. |
 | [`plugins/personal-brain`](./plugins/personal-brain/README.md) | Yes | Yes | Yes | 100% local, zero-cloud personal super-agent knowledge base plugin (OKF v0.3 Markdown + Git SSOT, disposable SQLite CJK FTS5 index, deterministic wikilink graph, fail-closed redaction gate, 7 MCP tools, and Dream Cycle skills). |
 | [`plugins/dark-knight-theme`](./plugins/dark-knight-theme/README.md) | Yes | No (Antigravity UI only) | No (Antigravity UI only) | Christopher Nolan *Dark Knight Trilogy* inspired Dark-mode UI theme plugin with rain-washed Gotham nocturnal palette, Prism syntax highlighting, animated pure-vector Home wallpaper, and Bat-Bunker Chat HUD overlays. |
+| [`plugins/spider-man-theme`](./plugins/spider-man-theme/README.md) | Yes | No (Antigravity UI only) | No (Antigravity UI only) | Marvel's *Spider-Man* inspired Light-mode UI theme plugin with sunlit Manhattan alabaster palette, crimson & cobalt controls, editorial comic-ink Prism syntax highlighting, animated pure-vector swinging Home wallpaper, and silk-web Chat HUD overlays. |
 
 ## Local Installation (Antigravity)
 
@@ -21,6 +22,7 @@ mkdir -p ~/.gemini/config/plugins
 ln -sfn "$(pwd)/plugins/codex-subagent" ~/.gemini/config/plugins/codex-subagent
 ln -sfn "$(pwd)/plugins/personal-brain" ~/.gemini/config/plugins/personal-brain
 ln -sfn "$(pwd)/plugins/dark-knight-theme" ~/.gemini/config/plugins/dark-knight-theme
+ln -sfn "$(pwd)/plugins/spider-man-theme" ~/.gemini/config/plugins/spider-man-theme
 ```
 
 > Keep `codex-subagent` strictly out of `~/.codex/` so native Codex sessions never discover or invoke it.
