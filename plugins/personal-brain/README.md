@@ -4,7 +4,7 @@ A 100% local, zero-cloud, zero-dependency Node.js 22 knowledge base and memory e
 
 ## Core Architecture
 
-- **Markdown (OKF v0.3) + Git as SSOT**: Your personal knowledge lives in a separate private Git repository (e.g. `https://github.com/herac1es/personal-brain.git`), never inside this plugin code repo. Every wiki page combines OKF v0.3 YAML frontmatter (`type`, `title`, `description`, `status`, `superseded_by`, `stale_after`, `sources`, `x-brain`) with GBrain's dual-section layout (`## Compiled Truth` + append-only `## Timeline`).
+- **Markdown (OKF v0.3) + Git as SSOT**: Your personal knowledge lives in a separate private Git repository (your own `personal-brain` vault anywhere on disk), never inside this plugin code repo. Every wiki page combines OKF v0.3 YAML frontmatter (`type`, `title`, `description`, `status`, `superseded_by`, `stale_after`, `sources`, `x-brain`) with GBrain's dual-section layout (`## Compiled Truth` + append-only `## Timeline`).
 - **Disposable Local SQLite Index**: `.brain-index/index.sqlite` (`.gitignore`d) uses Node 22 built-in `node:sqlite` with FTS5, a hybrid CJK tokenizer (`Intl.Segmenter("zh-CN")` + sliding CJK bigrams + preserved ASCII/code sub-tokens), and deterministic link extraction (`[[wikilinks]]`, `x-brain.relations`, `superseded_by`, `sources`). Deleting `.brain-index/` and running `brain reindex --full` rebuilds 100% of the index from Markdown.
 - **Agent-Native Progressive Reading**: `brain_search` returns compact L0/L1 hits (metadata, heading path, exact line numbers, snippet, `abs_path`, and `match_signals`), and `brain_read` fetches targeted L2 sections (`compiled_truth`, `timeline`, line range, or full file) plus `content_hash` for optimistic concurrency locking.
 - **Fail-Closed Redaction Gate**: Every MCP write (`brain_capture`, `brain_upsert`) and Git `pre-commit` hook scans against built-in secret/PII rules plus `.brain/redaction.json` custom blocked domains and keywords.
@@ -26,24 +26,26 @@ A 100% local, zero-cloud, zero-dependency Node.js 22 knowledge base and memory e
 
 ### 1. Install Plugin (Antigravity / Claude Code / Codex)
 
+Run from the root of your local `personal-agent` clone:
+
 **Antigravity**:
 
 ```bash
 mkdir -p ~/.gemini/config/plugins
-ln -sfn /home/malishen/github.com/personal-agent/plugins/personal-brain ~/.gemini/config/plugins/personal-brain
+ln -sfn "$(pwd)/plugins/personal-brain" ~/.gemini/config/plugins/personal-brain
 ```
 
 **Claude Code** (via `.claude-plugin/marketplace.json`):
 
 ```bash
-claude plugin marketplace add /home/malishen/github.com/personal-agent
+claude plugin marketplace add "$(pwd)"
 claude plugin install personal-brain@personal-agent --scope user
 ```
 
 **Codex** (via `.agents/plugins/marketplace.json`):
 
 ```bash
-codex plugin marketplace add /home/malishen/github.com/personal-agent
+codex plugin marketplace add "$(pwd)"
 codex plugin add personal-brain@personal-agent
 ```
 
@@ -58,21 +60,23 @@ codex plugin add personal-brain@personal-agent
 
 ### 3. Initialize Your Private Vault
 
+Pass the actual path where your vault lives (no directory path is hardcoded in the plugin):
+
 ```bash
 node --no-warnings=ExperimentalWarning plugins/personal-brain/server/cli.mjs init \
-  --path ~/github.com/personal-brain \
+  --path /path/to/your/personal-brain \
   --name main \
   --set-config
 ```
 
-This creates the directory scaffold, `.brain/schema.json`, `.brain/redaction.json`, starter `profile/*` templates, the Git `pre-commit` redaction hook, `~/.config/personal-brain/config.json`, and the initial SQLite index.
+This creates the directory scaffold, `.brain/schema.json`, `.brain/redaction.json`, starter `profile/*` templates, the Git `pre-commit` redaction hook, `~/.config/personal-brain/config.json` pointing to your actual vault path, and the initial SQLite index. Running `init --path <new-dir> --set-config` later updates the config and is picked up automatically on the next MCP call without restarting the server.
 
 ### 4. Manual MCP Snippet (Optional, for Other Hosts)
 
-Run:
+Run (optionally pinning `--vault-path` or `--config`):
 
 ```bash
-node --no-warnings=ExperimentalWarning plugins/personal-brain/server/cli.mjs print-mcp-config
+node --no-warnings=ExperimentalWarning plugins/personal-brain/server/cli.mjs print-mcp-config [--vault-path /path/to/your/personal-brain]
 ```
 
 ### 5. Optional Encrypted Privacy Vault (`sealed`)
@@ -81,7 +85,7 @@ When you need to store ultra-sensitive documents outside the main vault, initial
 
 ```bash
 node --no-warnings=ExperimentalWarning plugins/personal-brain/server/cli.mjs init \
-  --path ~/personal-brain-sealed \
+  --path /path/to/your/personal-brain-sealed \
   --name sealed \
   --kind sealed \
   --set-config
@@ -89,10 +93,17 @@ node --no-warnings=ExperimentalWarning plugins/personal-brain/server/cli.mjs ini
 
 `sealed` is marked `optional: true` in `~/.config/personal-brain/config.json`: unmounting it never breaks the main vault, and mounting it only exposes its contents when callers pass `include_sealed: true` or `vaults: ["sealed"]`.
 
-## Configuration Overrides
+## Vault Path Resolution (No Hardcoded Paths)
 
-- `PERSONAL_BRAIN_CONFIG`: Path to multi-vault JSON config (defaults to `~/.config/personal-brain/config.json`).
-- `PERSONAL_BRAIN_ROOT`: Single-vault directory override when no config file exists.
+Vault paths are resolved dynamically in the following order:
+
+1. Explicit CLI `--vault-path <dir>` (or programmatic `options.vaultPath` / `options.vaults`)
+2. Explicit `--config <file>` or `PERSONAL_BRAIN_CONFIG` environment variable
+3. `PERSONAL_BRAIN_ROOT` environment variable (overrides the default config file)
+4. Default config file (`~/.config/personal-brain/config.json`, written by `init --path <dir> --set-config`)
+5. Auto-detection from `process.cwd()` (walks upward for `.brain/schema.json` or `.brain/redaction.json`) or an already-initialized sibling `../personal-brain` directory
+
+If none is found, the MCP server still starts cleanly and returns `VAULT_NOT_CONFIGURED` until a vault path is specified.
 
 ## Running Tests
 

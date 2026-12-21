@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { BrainService } from "../server/brain-service.mjs";
+import { findVaultFromCwd, loadBrainConfig, saveBrainConfig } from "../server/config.mjs";
 import {
   buildDualSectionBody,
   extractWikilinks,
@@ -652,7 +653,7 @@ if (args[0] === "pr" && args[1] === "list") {
 if (args[0] === "pr" && args[1] === "create") {
   const titleIdx = args.indexOf("--title");
   const title = titleIdx !== -1 ? args[titleIdx + 1] : "PR";
-  const url = "https://github.com/herac1es/personal-brain/pull/42";
+  const url = "https://github.com/example/personal-brain/pull/42";
   fs.writeFileSync(stateFile, JSON.stringify([{ number: 42, url, title, isDraft: args.includes("--draft") }]));
   console.log(url);
   process.exit(0);
@@ -672,7 +673,7 @@ process.exit(1);
       assert.equal(pr1.created, true);
       assert.equal(pr1.already_exists, false);
       assert.equal(pr1.pr_number, 42);
-      assert.equal(pr1.pr_url, "https://github.com/herac1es/personal-brain/pull/42");
+      assert.equal(pr1.pr_url, "https://github.com/example/personal-brain/pull/42");
 
       // Second call is idempotent and returns existing open PR
       const pr2 = service.maintain({
@@ -733,6 +734,124 @@ process.exit(1);
     } finally {
       process.env.PATH = origPath;
       service.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Dynamic vault path resolution and hot config reload", () => {
+  it("resolves vaultPath, PERSONAL_BRAIN_ROOT, cwd auto-detection, unconfigured errors, CLI --vault-path, and live config.json reload", () => {
+    const tmp = makeTempDir("personal-brain-paths-");
+    const vaultA = path.join(tmp, "custom-vault-a");
+    const vaultB = path.join(tmp, "custom-vault-b");
+    const emptyDir = path.join(tmp, "not-a-vault");
+    const cfgPath = path.join(tmp, "config.json");
+    fs.mkdirSync(vaultA, { recursive: true });
+    fs.mkdirSync(vaultB, { recursive: true });
+    fs.mkdirSync(emptyDir, { recursive: true });
+
+    initVault(vaultA, { vaultKind: "main" });
+    initVault(vaultB, { vaultKind: "main" });
+
+    const origRoot = process.env.PERSONAL_BRAIN_ROOT;
+    const origCfg = process.env.PERSONAL_BRAIN_CONFIG;
+    delete process.env.PERSONAL_BRAIN_ROOT;
+    delete process.env.PERSONAL_BRAIN_CONFIG;
+
+    try {
+      // 1. Auto-detect vault from nested subdirectory (cwd walk-up)
+      const nestedDir = path.join(vaultA, "wiki", "tech");
+      assert.equal(findVaultFromCwd(nestedDir), vaultA);
+      assert.equal(findVaultFromCwd(emptyDir), null);
+
+      // 2. Explicit vaultPath resolves directly without any config file
+      const directCfg = loadBrainConfig({ vaultPath: vaultA });
+      assert.equal(directCfg.vaults.main.path, vaultA);
+
+      // 3. PERSONAL_BRAIN_ROOT overrides default config path
+      process.env.PERSONAL_BRAIN_ROOT = vaultB;
+      const envCfg = loadBrainConfig({ cwd: emptyDir, checkSibling: false });
+      assert.equal(envCfg.vaults.main.path, vaultB);
+      delete process.env.PERSONAL_BRAIN_ROOT;
+
+      // 4. Unconfigured BrainService constructs cleanly without crashing, then throws VAULT_NOT_CONFIGURED on use
+      const unconfigured = new BrainService({
+        configPath: cfgPath,
+        cwd: emptyDir,
+        checkSibling: false,
+      });
+      try {
+        assert.throws(
+          () => unconfigured.bootstrap(),
+          (err) => err.code === "VAULT_NOT_CONFIGURED",
+        );
+
+        // 5. Writing config.json triggers live hot-reload on the same BrainService instance
+        saveBrainConfig(
+          {
+            defaultVault: "main",
+            vaults: { main: { path: vaultA, kind: "main", optional: false } },
+          },
+          cfgPath,
+        );
+        const bootA = unconfigured.bootstrap();
+        assert.equal(bootA.configured_vaults[0].path, vaultA);
+
+        // Update config.json to relocate main vault to vaultB (bump mtime explicitly for fast filesystems)
+        saveBrainConfig(
+          {
+            defaultVault: "main",
+            vaults: { main: { path: vaultB, kind: "main", optional: false } },
+          },
+          cfgPath,
+        );
+        const futureTime = new Date(Date.now() + 2000);
+        fs.utimesSync(cfgPath, futureTime, futureTime);
+
+        const bootB = unconfigured.bootstrap();
+        assert.equal(bootB.configured_vaults[0].path, vaultB);
+      } finally {
+        unconfigured.close();
+      }
+
+      // 6. CLI `init` without --path fails cleanly instead of using a hardcoded path
+      let initFailed = false;
+      try {
+        execFileSync(
+          process.execPath,
+          ["--no-warnings=ExperimentalWarning", path.join(SERVER_DIR, "cli.mjs"), "init"],
+          {
+            env: { ...process.env, PERSONAL_BRAIN_ROOT: "", PERSONAL_BRAIN_CONFIG: "" },
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+          },
+        );
+      } catch (err) {
+        initFailed = true;
+        assert.match(String(err.stderr), /init requires --path/);
+      }
+      assert.equal(initFailed, true);
+
+      // 7. CLI `--vault-path` targets an arbitrary vault directly
+      const statusRaw = execFileSync(
+        process.execPath,
+        [
+          "--no-warnings=ExperimentalWarning",
+          path.join(SERVER_DIR, "cli.mjs"),
+          "status",
+          "--vault-path",
+          vaultB,
+        ],
+        { encoding: "utf8" },
+      );
+      const statusJson = JSON.parse(statusRaw);
+      assert.equal(statusJson.vaults[0].vault, "main");
+      assert.equal(statusJson.vaults[0].total_documents, 3);
+    } finally {
+      if (origRoot === undefined) delete process.env.PERSONAL_BRAIN_ROOT;
+      else process.env.PERSONAL_BRAIN_ROOT = origRoot;
+      if (origCfg === undefined) delete process.env.PERSONAL_BRAIN_CONFIG;
+      else process.env.PERSONAL_BRAIN_CONFIG = origCfg;
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
