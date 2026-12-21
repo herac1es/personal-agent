@@ -10,6 +10,7 @@ import {
   saveBrainConfig,
 } from "./config.mjs";
 import {
+  BrainError,
   checkFilesForRedaction,
   getStagedFiles,
   initVault,
@@ -57,8 +58,12 @@ function printHelp() {
   const help = `personal-brain CLI (100% local Markdown/OKF + SQLite FTS5)
 
 Commands:
-  init [--path <dir>] [--name <vault>] [--kind main|sealed] [--set-config]
+  init --path <dir> [--name <vault>] [--kind main|sealed] [--set-config] [--config <file>]
       Initialize vault directories, OKF schema, redaction config, profile templates, and Git pre-commit hook.
+
+Global options (supported on all vault commands):
+  --vault-path <dir>    Target an explicit vault directory directly (overrides config file)
+  --config <file>       Use a specific multi-vault config JSON file
 
   status [--vault <name>]
       Show vault document counts, broken link count, and profile line budget.
@@ -111,7 +116,7 @@ Commands:
   redaction-check [--staged | <rel_path...>] [--vault <dir_or_name>]
       Run deterministic redaction checks (used by Git pre-commit hook). Exits 1 on violation.
 
-  print-mcp-config
+  print-mcp-config [--vault-path <dir>] [--config <file>]
       Print ready-to-use MCP configuration snippets for Codex and Claude Code.
 `;
   process.stdout.write(help);
@@ -129,15 +134,19 @@ function main() {
   if (cmd === "init") {
     const vaultName = typeof flags.name === "string" ? flags.name : "main";
     const vaultKind = flags.kind === "sealed" ? "sealed" : "main";
-    const targetPath = path.resolve(
-      expandHome(
-        typeof flags.path === "string"
-          ? flags.path
-          : vaultKind === "sealed"
-            ? "~/personal-brain-sealed"
-            : "~/github.com/personal-brain",
-      ),
-    );
+    const rawTarget =
+      typeof flags.path === "string"
+        ? flags.path
+        : vaultKind === "main" && process.env.PERSONAL_BRAIN_ROOT
+          ? process.env.PERSONAL_BRAIN_ROOT
+          : null;
+    if (!rawTarget) {
+      throw new BrainError(
+        "init requires --path <vault-dir> (or set PERSONAL_BRAIN_ROOT for main vault).",
+        "INVALID_ARGUMENT",
+      );
+    }
+    const targetPath = path.resolve(expandHome(rawTarget));
 
     const res = initVault(targetPath, {
       vaultKind,
@@ -182,21 +191,26 @@ function main() {
   }
 
   if (cmd === "redaction-check") {
+    const explicitVaultPath =
+      typeof flags["vault-path"] === "string" ? expandHome(flags["vault-path"]) : null;
     const vaultArg = typeof flags.vault === "string" ? expandHome(flags.vault) : null;
+    const directDir = explicitVaultPath || vaultArg;
     let vaultConfig;
 
-    if (vaultArg && fs.existsSync(vaultArg) && fs.statSync(vaultArg).isDirectory()) {
+    if (directDir && fs.existsSync(directDir) && fs.statSync(directDir).isDirectory()) {
       vaultConfig = {
-        name: path.basename(vaultArg),
-        path: path.resolve(vaultArg),
+        name: path.basename(directDir),
+        path: path.resolve(directDir),
         kind: "main",
       };
     } else {
-      const cfg = loadBrainConfig();
+      const cfg = loadBrainConfig({
+        configPath: typeof flags.config === "string" ? flags.config : null,
+      });
       const vName = vaultArg || cfg.defaultVault;
-      vaultConfig = cfg.vaults[vName];
+      vaultConfig = vName ? cfg.vaults[vName] : null;
       if (!vaultConfig) {
-        process.stderr.write(`Unknown vault: ${vName}\n`);
+        process.stderr.write(`Unknown or unconfigured vault: ${vName || "(none)"}\n`);
         process.exit(1);
       }
     }
@@ -222,17 +236,33 @@ function main() {
 
   if (cmd === "print-mcp-config") {
     const serverPath = path.join(__dirname, "brain-mcp-server.mjs");
+    const envObj = {};
+    if (typeof flags["vault-path"] === "string") {
+      envObj.PERSONAL_BRAIN_ROOT = path.resolve(expandHome(flags["vault-path"]));
+    }
+    if (typeof flags.config === "string") {
+      envObj.PERSONAL_BRAIN_CONFIG = path.resolve(expandHome(flags.config));
+    }
+    const hasEnv = Object.keys(envObj).length > 0;
+    const tomlLines = [
+      "[mcp_servers.personal_brain]",
+      'command = "node"',
+      `args = ["--no-warnings=ExperimentalWarning", "${serverPath}"]`,
+    ];
+    if (hasEnv) {
+      tomlLines.push("", "[mcp_servers.personal_brain.env]");
+      for (const [k, v] of Object.entries(envObj)) {
+        tomlLines.push(`${k} = ${JSON.stringify(v)}`);
+      }
+    }
     const out = {
-      codex_config_toml: [
-        "[mcp_servers.personal_brain]",
-        'command = "node"',
-        `args = ["--no-warnings=ExperimentalWarning", "${serverPath}"]`,
-      ].join("\n"),
+      codex_config_toml: tomlLines.join("\n"),
       claude_or_generic_mcp_json: {
         mcpServers: {
           personal_brain: {
             command: "node",
             args: ["--no-warnings=ExperimentalWarning", serverPath],
+            ...(hasEnv ? { env: envObj } : {}),
           },
         },
       },
@@ -241,7 +271,10 @@ function main() {
     return;
   }
 
-  const service = new BrainService();
+  const service = new BrainService({
+    vaultPath: typeof flags["vault-path"] === "string" ? flags["vault-path"] : null,
+    configPath: typeof flags.config === "string" ? flags.config : null,
+  });
   try {
     let result;
     switch (cmd) {

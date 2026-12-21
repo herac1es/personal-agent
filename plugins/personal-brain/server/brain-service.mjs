@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { loadBrainConfig } from "./config.mjs";
 import {
   gitBranchVault,
@@ -22,16 +23,56 @@ import {
 
 export class BrainService {
   constructor(options = {}) {
-    this.config = loadBrainConfig(options);
+    this.options = options;
     this.indexes = new Map();
+    this._configMtimeMs = null;
+    this.config = loadBrainConfig(options);
+    this._configMtimeMs = this._readConfigMtimeMs(this.config.sourcePath);
+  }
+
+  _readConfigMtimeMs(configPath) {
+    if (!configPath) return null;
+    try {
+      return fs.statSync(configPath).mtimeMs;
+    } catch {
+      return null;
+    }
+  }
+
+  ensureFreshConfig() {
+    if (this.options.vaults || this.options.vaultPath) return;
+    const currentMtime = this._readConfigMtimeMs(this.config.sourcePath);
+    if (currentMtime === this._configMtimeMs) return;
+
+    const prevVaults = this.config.vaults || {};
+    this.config = loadBrainConfig(this.options);
+    this._configMtimeMs = this._readConfigMtimeMs(this.config.sourcePath);
+
+    // Close cached SQLite handles for vaults removed or relocated after config change
+    for (const [name, idx] of this.indexes.entries()) {
+      const next = this.config.vaults[name];
+      const prev = prevVaults[name];
+      if (!next || !prev || next.path !== prev.path || next.indexPath !== prev.indexPath) {
+        idx.close();
+        this.indexes.delete(name);
+      }
+    }
   }
 
   getVault(vaultName = null) {
+    this.ensureFreshConfig();
+    const configuredNames = Object.keys(this.config.vaults || {});
+    if (configuredNames.length === 0) {
+      throw new BrainError(
+        "No personal-brain vault is configured. Run `cli.mjs init --path <vault-dir> --set-config`, pass `--vault-path <vault-dir>`, or set PERSONAL_BRAIN_ROOT.",
+        "VAULT_NOT_CONFIGURED",
+      );
+    }
     const name = vaultName || this.config.defaultVault;
     const vault = this.config.vaults[name];
     if (!vault) {
       throw new BrainError(
-        `Unknown vault "${name}". Configured vaults: ${Object.keys(this.config.vaults).join(", ")}.`,
+        `Unknown vault "${name}". Configured vaults: ${configuredNames.join(", ")}.`,
         "UNKNOWN_VAULT",
       );
     }
@@ -45,11 +86,20 @@ export class BrainService {
   }
 
   getTargetVaults({ vaults = null, includeSealed = false } = {}) {
+    this.ensureFreshConfig();
     if (Array.isArray(vaults) && vaults.length > 0) {
       return vaults.map((name) => this.getVault(name));
     }
 
-    return Object.values(this.config.vaults).filter((v) => {
+    const configured = Object.values(this.config.vaults || {});
+    if (configured.length === 0) {
+      throw new BrainError(
+        "No personal-brain vault is configured. Run `cli.mjs init --path <vault-dir> --set-config`, pass `--vault-path <vault-dir>`, or set PERSONAL_BRAIN_ROOT.",
+        "VAULT_NOT_CONFIGURED",
+      );
+    }
+
+    return configured.filter((v) => {
       if (!v.mounted) return false;
       if (v.kind === "sealed" && !includeSealed) return false;
       return true;
