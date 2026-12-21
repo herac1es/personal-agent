@@ -6,6 +6,7 @@
     "name": "malishen"
   },
   "repository": "https://github.com/herac1es/personal-agent",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": ["personal-brain", "knowledge-base", "okf", "llm-wiki", "sqlite", "mcp"],
   "mcpServers": {
     "personal_brain": {
