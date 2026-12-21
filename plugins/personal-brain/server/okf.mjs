@@ -48,11 +48,27 @@ function parseScalar(raw) {
     return val.slice(1, -1).replace(/''/g, "'");
   }
 
-  // Inline flow array: [a, b, "c"]
+  // Inline flow array: [a, b, { k: v }]
   if (val.startsWith("[") && val.endsWith("]")) {
     const inner = val.slice(1, -1).trim();
     if (!inner) return [];
     return splitFlowItems(inner).map((item) => parseScalar(item));
+  }
+
+  // Inline flow mapping: { id: foo, domain: "tech", tags: [a, b] }
+  if (val.startsWith("{") && val.endsWith("}")) {
+    const inner = val.slice(1, -1).trim();
+    if (!inner) return {};
+    const obj = {};
+    for (const item of splitFlowItems(inner)) {
+      const kv = splitKeyValue(item);
+      if (!kv) {
+        throw new Error(`Invalid inline YAML mapping entry: ${item}`);
+      }
+      const key = parseScalar(kv.key);
+      obj[String(key)] = parseScalar(kv.rest);
+    }
+    return obj;
   }
 
   if (/^-?\d+(\.\d+)?$/.test(val)) {
@@ -66,6 +82,8 @@ function splitFlowItems(str) {
   const items = [];
   let cur = "";
   let quote = null;
+  let braceDepth = 0;
+  let bracketDepth = 0;
   for (let i = 0; i < str.length; i++) {
     const ch = str[i];
     if (quote) {
@@ -74,7 +92,19 @@ function splitFlowItems(str) {
     } else if (ch === '"' || ch === "'") {
       quote = ch;
       cur += ch;
-    } else if (ch === ",") {
+    } else if (ch === "{") {
+      braceDepth++;
+      cur += ch;
+    } else if (ch === "}") {
+      braceDepth = Math.max(0, braceDepth - 1);
+      cur += ch;
+    } else if (ch === "[") {
+      bracketDepth++;
+      cur += ch;
+    } else if (ch === "]") {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+      cur += ch;
+    } else if (ch === "," && braceDepth === 0 && bracketDepth === 0) {
       items.push(cur.trim());
       cur = "";
     } else {

@@ -106,6 +106,29 @@ describe("OKF v0.3 parser, serializer, and dual-section builder", () => {
     const links = extractWikilinks(md);
     assert.deepEqual(links, ["有效链接", "带别名目标"]);
   });
+
+  it("parses inline flow mappings and flow sequences of mappings without silent corruption", () => {
+    const raw = [
+      "---",
+      "type: Concept",
+      "title: Flow YAML Test",
+      'sources: [{ path: "../../raw/a.md", credibility: high }, { path: "../../raw/b.md", credibility: medium }]',
+      'x-brain: { id: flow-test, domain: tech, tags: [a, b], relations: [{ target: "[[目标页]]", kind: depends_on }] }',
+      "---",
+      "",
+      "## Compiled Truth",
+      "Body text.",
+    ].join("\n");
+
+    const parsed = parseMarkdownDocument(raw);
+    assert.equal(parsed.frontmatter["x-brain"].id, "flow-test");
+    assert.equal(parsed.frontmatter["x-brain"].domain, "tech");
+    assert.deepEqual(parsed.frontmatter["x-brain"].tags, ["a", "b"]);
+    assert.equal(parsed.frontmatter["x-brain"].relations[0].target, "[[目标页]]");
+    assert.equal(parsed.frontmatter.sources.length, 2);
+    assert.equal(parsed.frontmatter.sources[0].path, "../../raw/a.md");
+    assert.equal(parsed.frontmatter.sources[1].credibility, "medium");
+  });
 });
 
 describe("Fail-closed Redaction Gate", () => {
@@ -719,7 +742,7 @@ process.exit(1);
         (err) => err.code === "NO_COMMITS_FOR_PR",
       );
 
-      // 11. Outgoing Redaction Gate blocks git_push if a secret snuck past pre-commit (--no-verify)
+      // 11. Outgoing Redaction Gate scans historical commit blobs even if later cleaned/deleted in HEAD
       fs.writeFileSync(
         path.join(mainDir, "wiki/tech/leaked.md"),
         "---\ntype: Note\ntitle: Leaked\n---\nsecret: ghp_1234567890abcdefghijklmnop\n",
@@ -727,10 +750,52 @@ process.exit(1);
       );
       execFileSync("git", ["add", "wiki/tech/leaked.md"], { cwd: mainDir });
       execFileSync("git", ["commit", "--no-verify", "-m", "simulate bypass"], { cwd: mainDir });
+      // Delete the leaked file in a follow-up commit so working tree / HEAD is clean
+      fs.rmSync(path.join(mainDir, "wiki/tech/leaked.md"));
+      execFileSync("git", ["add", "-A"], { cwd: mainDir });
+      execFileSync("git", ["commit", "-m", "delete leaked file later"], { cwd: mainDir });
       assert.throws(
         () => service.maintain({ action: "git_push", vault: "main" }),
         (err) => err.code === "REDACTION_BLOCKED",
       );
+
+      // 12. git_push / git_create_pr with explicit existing local branch while checked out on main
+      //     must push refs/heads/<branch> (NOT main's HEAD)
+      service.maintain({ action: "git_branch", vault: "main", branch: "main", create: false });
+      service.maintain({ action: "git_branch", vault: "main", branch: "brain/side-branch", base: "main" });
+      service.upsert({
+        rel_path: "wiki/tech/side-only.md",
+        frontmatter: {
+          type: "Concept",
+          title: "Side Branch Note",
+          description: "Exists only on side-branch",
+          "x-brain": { id: "side-only", domain: "tech", valid_from: "2026-12-21" },
+        },
+        compiled_truth: "SideBranchUniqueMarker",
+        timeline_entry: "Add side note.",
+      });
+      const sideCommit = service.maintain({
+        action: "git_commit",
+        vault: "main",
+        paths: ["wiki/tech/side-only.md"],
+        message: "docs(tech): add side branch note",
+      }).vaults[0];
+      // Switch back to main before pushing brain/side-branch explicitly
+      service.maintain({ action: "git_branch", vault: "main", branch: "main", create: false });
+      const sidePush = service.maintain({
+        action: "git_push",
+        vault: "main",
+        branch: "brain/side-branch",
+      }).vaults[0];
+      assert.equal(sidePush.pushed, true);
+      assert.equal(sidePush.local_branch, "brain/side-branch");
+      assert.equal(sidePush.head_sha, sideCommit.commit_sha);
+      const remoteSideSha = execFileSync(
+        "git",
+        ["rev-parse", "--short", "refs/heads/brain/side-branch"],
+        { cwd: bareRemote, encoding: "utf8" },
+      ).trim();
+      assert.equal(remoteSideSha, sideCommit.commit_sha);
     } finally {
       process.env.PATH = origPath;
       service.close();
