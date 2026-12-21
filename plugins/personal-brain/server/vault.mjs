@@ -705,60 +705,11 @@ export function checkFilesForRedaction(vaultConfig, relPaths) {
 export function getStagedFiles(vaultRoot) {
   const out = execFileSync(
     "git",
-    ["diff", "--cached", "--name-only", "--diff-filter=ACMR"],
+    ["-c", "core.quotepath=false", "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
     { cwd: vaultRoot, encoding: "utf8" },
   );
   return out
     .split(/\r?\n/)
     .map((s) => s.trim())
     .filter(Boolean);
-}
-
-export function gitCommitVault(vaultConfig, message = null) {
-  const cwd = vaultConfig.path;
-  if (!fs.existsSync(path.join(cwd, ".git"))) {
-    throw new BrainError(`Vault "${vaultConfig.name}" is not a Git repository.`, "NOT_A_GIT_REPO");
-  }
-
-  const statusOut = execFileSync("git", ["status", "--porcelain"], {
-    cwd,
-    encoding: "utf8",
-  }).trim();
-
-  if (!statusOut) {
-    return {
-      vault: vaultConfig.name,
-      committed: false,
-      message: "Working tree clean; nothing to commit.",
-    };
-  }
-
-  execFileSync("git", ["add", "-A"], { cwd, encoding: "utf8" });
-  const staged = getStagedFiles(cwd);
-  const redaction = checkFilesForRedaction(vaultConfig, staged);
-  if (!redaction.ok) {
-    // Unstage immediately so working tree isn't left partially staged
-    execFileSync("git", ["reset", "HEAD"], { cwd, encoding: "utf8" });
-    throw new BrainError(
-      `Redaction gate blocked git commit (${redaction.findings.length} file(s) failed).`,
-      "REDACTION_BLOCKED",
-      { findings: redaction.findings },
-    );
-  }
-
-  const commitMsg =
-    message || `chore(brain): update ${staged.length} file(s) on ${localDateString()}`;
-  execFileSync("git", ["commit", "-m", commitMsg], { cwd, encoding: "utf8" });
-  const sha = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
-    cwd,
-    encoding: "utf8",
-  }).trim();
-
-  return {
-    vault: vaultConfig.name,
-    committed: true,
-    commit_sha: sha,
-    commit_message: commitMsg,
-    files_changed: staged,
-  };
 }

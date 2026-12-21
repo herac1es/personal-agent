@@ -1,10 +1,20 @@
 import { loadBrainConfig } from "./config.mjs";
+import {
+  gitBranchVault,
+  gitCommitVault,
+  gitCreatePrVault,
+  gitDiffVault,
+  gitLogVault,
+  gitPushVault,
+  gitRevertVault,
+  gitStatusVault,
+  gitSyncVault,
+} from "./git-ops.mjs";
 import { SqliteVaultIndex } from "./index-sqlite.mjs";
 import {
   BrainError,
   captureToVault,
   checkProfileLineBudget,
-  gitCommitVault,
   readProfileBootstrap,
   readVaultDocument,
   upsertWikiDocument,
@@ -257,10 +267,33 @@ export class BrainService {
     return result;
   }
 
-  maintain({ action = "status", vault = null, message = null, force = false } = {}) {
+  maintain({
+    action = "status",
+    vault = null,
+    message = null,
+    force = false,
+    paths = null,
+    path: relPath = null,
+    ref = null,
+    staged = false,
+    max_lines = 200,
+    limit = 10,
+    branch = null,
+    base = null,
+    create = true,
+    commit_sha = null,
+    remote = "origin",
+    set_upstream = true,
+    title = null,
+    body = "",
+    draft = false,
+    push = true,
+    cleanup_merged = false,
+  } = {}) {
     const targetVaults = vault
       ? [this.getVault(vault)]
       : this.getTargetVaults({ includeSealed: false });
+    const singleVault = () => this.getVault(vault);
 
     switch (action) {
       case "status": {
@@ -297,15 +330,75 @@ export class BrainService {
           }),
         };
       }
-      case "git_commit": {
+      case "git_status": {
         return {
-          action: "git_commit",
-          vaults: targetVaults.map((v) => gitCommitVault(v, message)),
+          action: "git_status",
+          vaults: targetVaults.map((v) => gitStatusVault(v, { remote })),
         };
+      }
+      case "git_diff": {
+        return {
+          action: "git_diff",
+          vaults: targetVaults.map((v) =>
+            gitDiffVault(v, { paths, ref, staged, maxLines: max_lines }),
+          ),
+        };
+      }
+      case "git_log": {
+        return {
+          action: "git_log",
+          vaults: targetVaults.map((v) => gitLogVault(v, { path: relPath, limit })),
+        };
+      }
+      case "git_branch": {
+        const v = singleVault();
+        const res = gitBranchVault(v, { branch, base, create });
+        if (res.switched) {
+          res.index_sync = this.getIndex(v.name).sync({ forceFull: false });
+        }
+        return { action: "git_branch", vaults: [res] };
+      }
+      case "git_commit": {
+        const v = singleVault();
+        const res = gitCommitVault(v, { message, paths, branch });
+        if (res.branch_switched) {
+          res.index_sync = this.getIndex(v.name).sync({ forceFull: false });
+        }
+        return { action: "git_commit", vaults: [res] };
+      }
+      case "git_revert": {
+        const v = singleVault();
+        const res = gitRevertVault(v, { commitSha: commit_sha });
+        res.index_sync = this.getIndex(v.name).sync({ forceFull: false });
+        return { action: "git_revert", vaults: [res] };
+      }
+      case "git_push": {
+        const v = singleVault();
+        const res = gitPushVault(v, { remote, branch, setUpstream: set_upstream });
+        return { action: "git_push", vaults: [res] };
+      }
+      case "git_create_pr": {
+        const v = singleVault();
+        const res = gitCreatePrVault(v, {
+          title,
+          body,
+          base,
+          branch,
+          remote,
+          draft,
+          push,
+        });
+        return { action: "git_create_pr", vaults: [res] };
+      }
+      case "git_sync": {
+        const v = singleVault();
+        const res = gitSyncVault(v, { remote, base, cleanupMerged: cleanup_merged });
+        res.index_sync = this.getIndex(v.name).sync({ forceFull: false });
+        return { action: "git_sync", vaults: [res] };
       }
       default:
         throw new BrainError(
-          `Unknown maintain action "${action}". Allowed: status, reindex, lint, git_commit.`,
+          `Unknown maintain action "${action}". Allowed: status, lint, reindex, git_status, git_diff, git_log, git_branch, git_commit, git_revert, git_push, git_create_pr, git_sync.`,
           "INVALID_ARGUMENT",
         );
     }

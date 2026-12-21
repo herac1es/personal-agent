@@ -458,3 +458,253 @@ describe("MCP stdio JSON-RPC server E2E", () => {
     }
   });
 });
+
+describe("Git versioning, root-meta exclusion, protected-main guardrails, and PR workflow", () => {
+  it("excludes root README/AGENTS/CLAUDE from search and supports scoped commits, revert+reindex, protected push guard, sync, and idempotent PR", () => {
+    const tmp = makeTempDir("personal-brain-git-");
+    const bareRemote = path.join(tmp, "remote.git");
+    const mainDir = path.join(tmp, "vault");
+    const fakeBinDir = path.join(tmp, "fake-bin");
+    fs.mkdirSync(bareRemote, { recursive: true });
+    fs.mkdirSync(mainDir, { recursive: true });
+    fs.mkdirSync(fakeBinDir, { recursive: true });
+
+    execFileSync("git", ["init", "--bare", "-b", "main", "-q"], { cwd: bareRemote });
+    execFileSync("git", ["init", "-b", "main", "-q"], { cwd: mainDir });
+    execFileSync("git", ["config", "user.name", "Test User"], { cwd: mainDir });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: mainDir });
+    execFileSync("git", ["remote", "add", "origin", bareRemote], { cwd: mainDir });
+
+    initVault(mainDir, { vaultKind: "main", cliScriptPath: path.join(SERVER_DIR, "cli.mjs") });
+    fs.writeFileSync(
+      path.join(mainDir, "AGENTS.md"),
+      "# Repo Agent Rules\nUniqueGovernanceMarkerForExclusionCheck\n",
+      "utf8",
+    );
+
+    // Seed initial commit on main and push to bare remote so origin/main + origin/HEAD exist
+    execFileSync("git", ["add", "-A"], { cwd: mainDir });
+    execFileSync("git", ["commit", "-m", "chore: initial scaffold"], { cwd: mainDir });
+    execFileSync("git", ["push", "-u", "origin", "main"], { cwd: mainDir });
+    execFileSync("git", ["remote", "set-head", "origin", "main"], { cwd: mainDir });
+
+    const service = new BrainService({
+      defaultVault: "main",
+      vaults: { main: { path: mainDir, kind: "main" } },
+    });
+
+    const origPath = process.env.PATH;
+
+    try {
+      // 1. Root README.md and AGENTS.md are excluded from knowledge search index
+      const metaSearch = service.search({ query: "UniqueGovernanceMarkerForExclusionCheck" });
+      assert.equal(metaSearch.results.length, 0);
+      const readmeSearch = service.search({ query: "Personal Brain Vault" });
+      assert.ok(readmeSearch.results.every((r) => r.rel_path !== "README.md" && r.rel_path !== "AGENTS.md"));
+
+      // 2. Create two independent wiki docs while on main
+      service.upsert({
+        rel_path: "wiki/tech/alpha-note.md",
+        frontmatter: {
+          type: "Concept",
+          title: "Alpha 主题笔记",
+          description: "关于 Alpha 架构的总结",
+          tags: ["tech"],
+          "x-brain": { id: "tech-alpha", domain: "tech", valid_from: "2026-12-21" },
+        },
+        compiled_truth: "AlphaUniqueKeyword 架构要点。",
+        timeline_entry: "创建 Alpha 笔记。",
+      });
+      service.upsert({
+        rel_path: "wiki/tech/beta-note.md",
+        frontmatter: {
+          type: "Concept",
+          title: "Beta 主题笔记",
+          description: "关于 Beta 机制的总结",
+          tags: ["tech"],
+          "x-brain": { id: "tech-beta", domain: "tech", valid_from: "2026-12-21" },
+        },
+        compiled_truth: "BetaUniqueKeyword 机制要点。",
+        timeline_entry: "创建 Beta 笔记。",
+      });
+
+      // 3. git_status and git_diff reflect untracked files and protected main
+      const st1 = service.maintain({ action: "git_status", vault: "main" }).vaults[0];
+      assert.equal(st1.branch, "main");
+      assert.equal(st1.is_protected_branch, true);
+      assert.equal(st1.clean, false);
+      assert.ok(st1.untracked.includes("wiki/tech/alpha-note.md"));
+      assert.ok(st1.untracked.includes("wiki/tech/beta-note.md"));
+
+      const diff1 = service.maintain({ action: "git_diff", vault: "main" }).vaults[0];
+      assert.ok(diff1.untracked_files.includes("wiki/tech/alpha-note.md"));
+
+      // 4. Direct push to protected main is blocked
+      assert.throws(
+        () => service.maintain({ action: "git_push", vault: "main" }),
+        (err) => err.code === "PROTECTED_BRANCH_PUSH_BLOCKED",
+      );
+
+      // 5. Scoped git_commit auto-creates topic branch and commits ONLY alpha-note.md
+      const commitAlpha = service.maintain({
+        action: "git_commit",
+        vault: "main",
+        branch: "brain/topic-alpha",
+        paths: ["wiki/tech/alpha-note.md"],
+        message: "docs(tech): add alpha note",
+      }).vaults[0];
+      assert.equal(commitAlpha.committed, true);
+      assert.equal(commitAlpha.branch, "brain/topic-alpha");
+      assert.deepEqual(commitAlpha.files_changed, ["wiki/tech/alpha-note.md"]);
+
+      const stAfterAlpha = service.maintain({ action: "git_status", vault: "main" }).vaults[0];
+      assert.equal(stAfterAlpha.branch, "brain/topic-alpha");
+      assert.equal(stAfterAlpha.is_protected_branch, false);
+      assert.deepEqual(stAfterAlpha.untracked, ["wiki/tech/beta-note.md"]);
+
+      // Commit beta-note.md as a second commit, then inspect git_log per file
+      const commitBeta = service.maintain({
+        action: "git_commit",
+        vault: "main",
+        paths: ["wiki/tech/beta-note.md"],
+        message: "docs(tech): add beta note",
+      }).vaults[0];
+      assert.equal(commitBeta.committed, true);
+
+      const alphaLog = service.maintain({
+        action: "git_log",
+        vault: "main",
+        path: "wiki/tech/alpha-note.md",
+      }).vaults[0];
+      assert.equal(alphaLog.commits.length, 1);
+      assert.equal(alphaLog.commits[0].subject, "docs(tech): add alpha note");
+
+      // 6. git_revert removes beta-note.md AND immediately updates SQLite search index
+      assert.equal(service.search({ query: "BetaUniqueKeyword" }).results.length, 1);
+      const revRes = service.maintain({
+        action: "git_revert",
+        vault: "main",
+        commit_sha: commitBeta.commit_sha,
+      }).vaults[0];
+      assert.ok(revRes.revert_commit_sha.length >= 7);
+      assert.equal(fs.existsSync(path.join(mainDir, "wiki/tech/beta-note.md")), false);
+      assert.equal(service.search({ query: "BetaUniqueKeyword" }).results.length, 0);
+      assert.equal(service.search({ query: "AlphaUniqueKeyword" }).results.length, 1);
+
+      // 7. git_push pushes topic branch to bare remote
+      const pushRes = service.maintain({ action: "git_push", vault: "main" }).vaults[0];
+      assert.equal(pushRes.pushed, true);
+      assert.equal(pushRes.remote_branch, "brain/topic-alpha");
+      const remoteRef = execFileSync(
+        "git",
+        ["show-ref", "--verify", "refs/heads/brain/topic-alpha"],
+        { cwd: bareRemote, encoding: "utf8" },
+      ).trim();
+      assert.ok(remoteRef.includes("refs/heads/brain/topic-alpha"));
+
+      // 8. git_create_pr enforces guardrails and creates idempotent PR via mock gh CLI
+      const prStateFile = path.join(tmp, "mock-pr-state.json");
+      const mockGh = path.join(fakeBinDir, "gh");
+      fs.writeFileSync(
+        mockGh,
+        `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const stateFile = ${JSON.stringify(prStateFile)};
+if (args[0] === "--version") { console.log("gh version 2.60.0-mock"); process.exit(0); }
+if (args[0] === "pr" && args[1] === "list") {
+  if (fs.existsSync(stateFile)) {
+    console.log(fs.readFileSync(stateFile, "utf8"));
+  } else {
+    console.log("[]");
+  }
+  process.exit(0);
+}
+if (args[0] === "pr" && args[1] === "create") {
+  const titleIdx = args.indexOf("--title");
+  const title = titleIdx !== -1 ? args[titleIdx + 1] : "PR";
+  const url = "https://github.com/herac1es/personal-brain/pull/42";
+  fs.writeFileSync(stateFile, JSON.stringify([{ number: 42, url, title, isDraft: args.includes("--draft") }]));
+  console.log(url);
+  process.exit(0);
+}
+process.exit(1);
+`,
+        { mode: 0o755 },
+      );
+      process.env.PATH = `${fakeBinDir}:${origPath}`;
+
+      const pr1 = service.maintain({
+        action: "git_create_pr",
+        vault: "main",
+        title: "docs(tech): add alpha note",
+        body: "Automated test PR",
+      }).vaults[0];
+      assert.equal(pr1.created, true);
+      assert.equal(pr1.already_exists, false);
+      assert.equal(pr1.pr_number, 42);
+      assert.equal(pr1.pr_url, "https://github.com/herac1es/personal-brain/pull/42");
+
+      // Second call is idempotent and returns existing open PR
+      const pr2 = service.maintain({
+        action: "git_create_pr",
+        vault: "main",
+        title: "docs(tech): add alpha note",
+      }).vaults[0];
+      assert.equal(pr2.created, false);
+      assert.equal(pr2.already_exists, true);
+      assert.equal(pr2.pr_number, 42);
+
+      // 9. Simulate remote merge of PR into main, then test git_sync + merged branch cleanup
+      execFileSync("git", ["push", "origin", "brain/topic-alpha:main"], { cwd: mainDir });
+      const syncRes = service.maintain({
+        action: "git_sync",
+        vault: "main",
+        cleanup_merged: true,
+      }).vaults[0];
+      assert.equal(syncRes.synced, true);
+      assert.equal(syncRes.branch, "main");
+      assert.equal(syncRes.deleted_branch, "brain/topic-alpha");
+      assert.equal(service.search({ query: "AlphaUniqueKeyword" }).results.length, 1);
+
+      // 10. Cannot open PR from main into main or with 0 commits ahead
+      assert.throws(
+        () =>
+          service.maintain({
+            action: "git_create_pr",
+            vault: "main",
+            title: "should fail on main",
+          }),
+        (err) => err.code === "PROTECTED_BRANCH_PUSH_BLOCKED",
+      );
+
+      service.maintain({ action: "git_branch", vault: "main", branch: "brain/empty-branch" });
+      assert.throws(
+        () =>
+          service.maintain({
+            action: "git_create_pr",
+            vault: "main",
+            title: "should fail no commits",
+          }),
+        (err) => err.code === "NO_COMMITS_FOR_PR",
+      );
+
+      // 11. Outgoing Redaction Gate blocks git_push if a secret snuck past pre-commit (--no-verify)
+      fs.writeFileSync(
+        path.join(mainDir, "wiki/tech/leaked.md"),
+        "---\ntype: Note\ntitle: Leaked\n---\nsecret: ghp_1234567890abcdefghijklmnop\n",
+        "utf8",
+      );
+      execFileSync("git", ["add", "wiki/tech/leaked.md"], { cwd: mainDir });
+      execFileSync("git", ["commit", "--no-verify", "-m", "simulate bypass"], { cwd: mainDir });
+      assert.throws(
+        () => service.maintain({ action: "git_push", vault: "main" }),
+        (err) => err.code === "REDACTION_BLOCKED",
+      );
+    } finally {
+      process.env.PATH = origPath;
+      service.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});

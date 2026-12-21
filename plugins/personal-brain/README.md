@@ -20,7 +20,7 @@ A 100% local, zero-cloud, zero-dependency Node.js 22 knowledge base and memory e
 | `brain_graph` | 1–2 hop deterministic link traversal (`[[wikilinks]]`, `relations`, `supersedes`, `cites`) |
 | `brain_capture` | Low-friction append to `episodic/` or `quarantine/` with Redaction Gate + idempotency key |
 | `brain_upsert` | Structured OKF v0.3 create/update under `wiki/` or `playbooks/` with optimistic lock & Timeline preservation |
-| `brain_maintain` | `status`, `lint` (broken links, stale docs, duplicates, orphans, profile budget), `reindex`, `git_commit` |
+| `brain_maintain` | `status`, `lint`, `reindex`, plus safe Git/PR versioning (`git_status`, `git_diff`, `git_log`, `git_branch`, `git_commit` with scoped `paths`/`branch`, `git_revert`, `git_push`, `git_create_pr`, `git_sync`) |
 
 ## Quick Start
 
