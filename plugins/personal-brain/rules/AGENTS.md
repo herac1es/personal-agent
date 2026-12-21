@@ -1,0 +1,9 @@
+# Personal Brain Knowledge Base
+
+The user's lifelong personal knowledge base is available via the `personal_brain` MCP server (`brain_bootstrap`, `brain_search`, `brain_read`, `brain_graph`, `brain_capture`, `brain_upsert`, `brain_maintain`).
+
+- **Recall before assuming (progressive reading)**: When a request involves the user's personal background, long-term preferences, past decisions, life domains, reading notes, or desensitized engineering takeaways, call `brain_bootstrap` (for hot profile context) and `brain_search` (for L0/L1 candidates) first. Read full L2 content selectively via `brain_read` (prefer `section: "compiled_truth"` before loading full timelines) and traverse related concepts via `brain_graph`. Cite `abs_path` as clickable `file://` links when referencing notes.
+- **Write strictly via MCP (never bypass)**: Never directly create or edit files inside the personal-brain vault using raw filesystem tools (`write_file` / `edit_file` / shell redirects), as doing so bypasses the fail-closed Redaction Gate, OKF v0.3 schema validator, optimistic locking, and incremental index sync.
+- **Capture vs. Wiki boundary**: During routine conversations, default to low-friction `brain_capture` (`session`, `journal`, `decision`, or `quarantine`). Reserve `brain_upsert` for structured knowledge pages under `wiki/` or `playbooks/` (always call `brain_read` first to obtain `expected_hash` when updating existing pages). Never overwrite files under `raw/`.
+- **Desensitization & sealed vault boundary**: Strip company internal URLs, real colleague/product codenames, secrets, and raw PII before writing to the main vault. Do not pass `include_sealed: true` unless the user explicitly asks to access the encrypted privacy vault.
+- For multi-step knowledge ingestion or periodic Dream Cycle consolidation, read the `brain-capture` or `brain-dream` skill first.

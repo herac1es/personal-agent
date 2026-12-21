@@ -1,0 +1,313 @@
+import { loadBrainConfig } from "./config.mjs";
+import { SqliteVaultIndex } from "./index-sqlite.mjs";
+import {
+  BrainError,
+  captureToVault,
+  checkProfileLineBudget,
+  gitCommitVault,
+  readProfileBootstrap,
+  readVaultDocument,
+  upsertWikiDocument,
+} from "./vault.mjs";
+
+export class BrainService {
+  constructor(options = {}) {
+    this.config = loadBrainConfig(options);
+    this.indexes = new Map();
+  }
+
+  getVault(vaultName = null) {
+    const name = vaultName || this.config.defaultVault;
+    const vault = this.config.vaults[name];
+    if (!vault) {
+      throw new BrainError(
+        `Unknown vault "${name}". Configured vaults: ${Object.keys(this.config.vaults).join(", ")}.`,
+        "UNKNOWN_VAULT",
+      );
+    }
+    if (!vault.mounted) {
+      throw new BrainError(
+        `Vault "${name}" is configured at ${vault.path} but currently not mounted/present.`,
+        "VAULT_NOT_MOUNTED",
+      );
+    }
+    return vault;
+  }
+
+  getTargetVaults({ vaults = null, includeSealed = false } = {}) {
+    if (Array.isArray(vaults) && vaults.length > 0) {
+      return vaults.map((name) => this.getVault(name));
+    }
+
+    return Object.values(this.config.vaults).filter((v) => {
+      if (!v.mounted) return false;
+      if (v.kind === "sealed" && !includeSealed) return false;
+      return true;
+    });
+  }
+
+  getIndex(vaultName) {
+    const vault = this.getVault(vaultName);
+    let idx = this.indexes.get(vault.name);
+    if (!idx) {
+      idx = new SqliteVaultIndex(vault);
+      this.indexes.set(vault.name, idx);
+    }
+    return idx;
+  }
+
+  close() {
+    for (const idx of this.indexes.values()) {
+      idx.close();
+    }
+    this.indexes.clear();
+  }
+
+  bootstrap({ vaults = null, max_lines = 200, include_sealed = false } = {}) {
+    const targetVaults = this.getTargetVaults({ vaults, includeSealed: include_sealed });
+    const profiles = [];
+    const stats = [];
+
+    for (const v of targetVaults) {
+      const idx = this.getIndex(v.name);
+      idx.sync({ forceFull: false });
+      profiles.push({
+        vault: v.name,
+        ...readProfileBootstrap(v, max_lines),
+      });
+      stats.push(idx.getStats());
+    }
+
+    return {
+      default_vault: this.config.defaultVault,
+      configured_vaults: Object.values(this.config.vaults).map((v) => ({
+        name: v.name,
+        kind: v.kind,
+        mounted: v.mounted,
+        path: v.path,
+      })),
+      profiles,
+      stats,
+    };
+  }
+
+  search({
+    query,
+    vaults = null,
+    include_sealed = false,
+    domains = null,
+    types = null,
+    status = ["active"],
+    time_from = null,
+    time_to = null,
+    limit = 10,
+  } = {}) {
+    if (!query || typeof query !== "string" || !query.trim()) {
+      throw new BrainError("search query must be a non-empty string.", "INVALID_ARGUMENT");
+    }
+
+    const targetVaults = this.getTargetVaults({ vaults, includeSealed: include_sealed });
+    const allHits = [];
+
+    for (const v of targetVaults) {
+      const idx = this.getIndex(v.name);
+      idx.sync({ forceFull: false });
+      const hits = idx.search({
+        query,
+        domains,
+        types,
+        statuses: status,
+        timeFrom: time_from,
+        timeTo: time_to,
+        limit,
+      });
+      allHits.push(...hits);
+    }
+
+    allHits.sort((a, b) => b.score - a.score);
+    const trimmed = allHits.slice(0, limit);
+
+    return {
+      query,
+      total_returned: trimmed.length,
+      searched_vaults: targetVaults.map((v) => v.name),
+      results: trimmed,
+    };
+  }
+
+  read({
+    doc_id = null,
+    vault = null,
+    path: relPath = null,
+    section = "full",
+    start_line = null,
+    end_line = null,
+  } = {}) {
+    let targetVaultName = vault;
+    let targetRelPath = relPath;
+
+    if (doc_id && !targetRelPath) {
+      const colonIdx = doc_id.indexOf(":");
+      let lookupVaults = [];
+      if (colonIdx !== -1 && this.config.vaults[doc_id.slice(0, colonIdx)]) {
+        lookupVaults = [this.getVault(doc_id.slice(0, colonIdx))];
+      } else {
+        lookupVaults = this.getTargetVaults({
+          vaults: targetVaultName ? [targetVaultName] : null,
+          includeSealed: true,
+        });
+      }
+
+      for (const v of lookupVaults) {
+        const idx = this.getIndex(v.name);
+        idx.sync({ forceFull: false });
+        const meta = idx.getDocumentMeta(doc_id);
+        if (meta) {
+          targetVaultName = v.name;
+          targetRelPath = meta.rel_path;
+          break;
+        }
+      }
+
+      if (!targetRelPath) {
+        throw new BrainError(`Document not found for doc_id "${doc_id}".`, "NOT_FOUND");
+      }
+    }
+
+    if (!targetRelPath) {
+      throw new BrainError("Provide either doc_id or path to read a document.", "INVALID_ARGUMENT");
+    }
+
+    const v = this.getVault(targetVaultName);
+    return readVaultDocument(v, targetRelPath, {
+      section,
+      startLine: start_line,
+      endLine: end_line,
+    });
+  }
+
+  graph({ doc_id, vault = null, depth = 1, direction = "both" } = {}) {
+    if (!doc_id || typeof doc_id !== "string") {
+      throw new BrainError("doc_id is required for brain_graph.", "INVALID_ARGUMENT");
+    }
+
+    const colonIdx = doc_id.indexOf(":");
+    const explicitVault =
+      vault || (colonIdx !== -1 && this.config.vaults[doc_id.slice(0, colonIdx)] ? doc_id.slice(0, colonIdx) : null);
+
+    const lookupVaults = explicitVault
+      ? [this.getVault(explicitVault)]
+      : this.getTargetVaults({ includeSealed: false });
+
+    for (const v of lookupVaults) {
+      const idx = this.getIndex(v.name);
+      idx.sync({ forceFull: false });
+      const res = idx.graphNeighbors(doc_id, { depth, direction });
+      if (res) return res;
+    }
+
+    throw new BrainError(`Document not found in graph: "${doc_id}".`, "NOT_FOUND");
+  }
+
+  capture({
+    vault = null,
+    kind = "session",
+    content,
+    title = null,
+    tags = [],
+    source_ref = null,
+    date = null,
+    idempotency_key = null,
+  } = {}) {
+    const v = this.getVault(vault);
+    const result = captureToVault(v, {
+      kind,
+      content,
+      title,
+      tags,
+      sourceRef: source_ref,
+      date,
+      idempotencyKey: idempotency_key,
+    });
+    const idx = this.getIndex(v.name);
+    idx.indexSingleFile(result.rel_path);
+    return result;
+  }
+
+  upsert({
+    vault = null,
+    rel_path,
+    frontmatter,
+    compiled_truth = null,
+    timeline_entry = null,
+    body = null,
+    expected_hash = null,
+  } = {}) {
+    const v = this.getVault(vault);
+    const result = upsertWikiDocument(v, {
+      relPath: rel_path,
+      frontmatter,
+      compiledTruth: compiled_truth,
+      timelineEntry: timeline_entry,
+      body,
+      expectedHash: expected_hash,
+    });
+    const idx = this.getIndex(v.name);
+    idx.indexSingleFile(result.rel_path);
+    return result;
+  }
+
+  maintain({ action = "status", vault = null, message = null, force = false } = {}) {
+    const targetVaults = vault
+      ? [this.getVault(vault)]
+      : this.getTargetVaults({ includeSealed: false });
+
+    switch (action) {
+      case "status": {
+        return {
+          action: "status",
+          vaults: targetVaults.map((v) => {
+            const idx = this.getIndex(v.name);
+            idx.sync({ forceFull: false });
+            return {
+              ...idx.getStats(),
+              profile_budget: checkProfileLineBudget(v),
+            };
+          }),
+        };
+      }
+      case "reindex": {
+        return {
+          action: "reindex",
+          force_full: Boolean(force),
+          vaults: targetVaults.map((v) => this.getIndex(v.name).sync({ forceFull: Boolean(force) })),
+        };
+      }
+      case "lint": {
+        return {
+          action: "lint",
+          vaults: targetVaults.map((v) => {
+            const idx = this.getIndex(v.name);
+            idx.sync({ forceFull: false });
+            return {
+              vault: v.name,
+              profile_budget: checkProfileLineBudget(v),
+              ...idx.getLintFindings(),
+            };
+          }),
+        };
+      }
+      case "git_commit": {
+        return {
+          action: "git_commit",
+          vaults: targetVaults.map((v) => gitCommitVault(v, message)),
+        };
+      }
+      default:
+        throw new BrainError(
+          `Unknown maintain action "${action}". Allowed: status, reindex, lint, git_commit.`,
+          "INVALID_ARGUMENT",
+        );
+    }
+  }
+}

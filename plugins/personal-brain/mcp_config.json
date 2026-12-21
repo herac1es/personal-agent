@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "personal_brain": {
+      "command": "node",
+      "args": [
+        "--no-warnings=ExperimentalWarning",
+        "${PLUGIN_ROOT}/server/brain-mcp-server.mjs"
+      ]
+    }
+  }
+}

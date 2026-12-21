@@ -1,0 +1,322 @@
+#!/usr/bin/env node
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { BrainService } from "./brain-service.mjs";
+import {
+  DEFAULT_CONFIG_PATH,
+  expandHome,
+  loadBrainConfig,
+  saveBrainConfig,
+} from "./config.mjs";
+import {
+  checkFilesForRedaction,
+  getStagedFiles,
+  initVault,
+} from "./vault.mjs";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+function parseArgs(argv) {
+  const positional = [];
+  const flags = {};
+
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (token.startsWith("--")) {
+      const eqIdx = token.indexOf("=");
+      if (eqIdx !== -1) {
+        flags[token.slice(2, eqIdx)] = token.slice(eqIdx + 1);
+      } else {
+        const key = token.slice(2);
+        const next = argv[i + 1];
+        if (next && !next.startsWith("--")) {
+          flags[key] = next;
+          i++;
+        } else {
+          flags[key] = true;
+        }
+      }
+    } else {
+      positional.push(token);
+    }
+  }
+  return { positional, flags };
+}
+
+function splitCsv(val) {
+  if (!val || typeof val !== "string") return null;
+  return val
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function printHelp() {
+  const help = `personal-brain CLI (100% local Markdown/OKF + SQLite FTS5)
+
+Commands:
+  init [--path <dir>] [--name <vault>] [--kind main|sealed] [--set-config]
+      Initialize vault directories, OKF schema, redaction config, profile templates, and Git pre-commit hook.
+
+  status [--vault <name>]
+      Show vault document counts, broken link count, and profile line budget.
+
+  reindex [--vault <name>] [--full]
+      Incrementally sync (or --full rebuild) the disposable local SQLite index.
+
+  search <query> [--vault <name>] [--domains a,b] [--types a,b] [--status active] [--limit 10] [--include-sealed]
+      Run CJK-friendly hybrid BM25 search and return L0/L1 summaries.
+
+  read <doc_id_or_path> [--vault <name>] [--section full|compiled_truth|timeline] [--start N] [--end N]
+      Read L2 content and content_hash of a document.
+
+  graph <doc_id> [--depth 1|2] [--direction in|out|both]
+      Inspect deterministic wikilink/relation neighbors around a document.
+
+  capture --content <text> [--kind session|journal|decision|quarantine] [--title <t>] [--tags a,b] [--vault <name>]
+      Append a low-friction entry through the Redaction Gate.
+
+  lint [--vault <name>]
+      Report broken links, stale_after documents, duplicate titles, orphan wiki pages, and quarantine backlog.
+
+  commit [--vault <name>] [--message <msg>]
+      Stage all changes, run the Redaction Gate, and create a local Git commit.
+
+  redaction-check [--staged | <rel_path...>] [--vault <dir_or_name>]
+      Run deterministic redaction checks (used by Git pre-commit hook). Exits 1 on violation.
+
+  print-mcp-config
+      Print ready-to-use MCP configuration snippets for Codex and Claude Code.
+`;
+  process.stdout.write(help);
+}
+
+function main() {
+  const { positional, flags } = parseArgs(process.argv.slice(2));
+  const cmd = positional[0];
+
+  if (!cmd || cmd === "help" || flags.help) {
+    printHelp();
+    return;
+  }
+
+  if (cmd === "init") {
+    const vaultName = typeof flags.name === "string" ? flags.name : "main";
+    const vaultKind = flags.kind === "sealed" ? "sealed" : "main";
+    const targetPath = path.resolve(
+      expandHome(
+        typeof flags.path === "string"
+          ? flags.path
+          : vaultKind === "sealed"
+            ? "~/personal-brain-sealed"
+            : "~/github.com/personal-brain",
+      ),
+    );
+
+    const res = initVault(targetPath, {
+      vaultKind,
+      cliScriptPath: __filename,
+    });
+
+    if (flags["set-config"]) {
+      const cfgPath = expandHome(
+        typeof flags.config === "string"
+          ? flags.config
+          : process.env.PERSONAL_BRAIN_CONFIG || DEFAULT_CONFIG_PATH,
+      );
+      let existing = { defaultVault: "main", vaults: {} };
+      if (fs.existsSync(cfgPath)) {
+        existing = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+      }
+      existing.vaults = existing.vaults || {};
+      existing.vaults[vaultName] = {
+        path: targetPath,
+        kind: vaultKind,
+        optional: vaultKind === "sealed",
+      };
+      if (!existing.defaultVault || vaultName === "main") {
+        existing.defaultVault = existing.vaults.main ? "main" : vaultName;
+      }
+      res.config_saved = saveBrainConfig(existing, cfgPath);
+    }
+
+    // Build initial SQLite index immediately
+    const svc = new BrainService({
+      defaultVault: vaultName,
+      vaults: { [vaultName]: { path: targetPath, kind: vaultKind } },
+    });
+    try {
+      res.index = svc.maintain({ action: "reindex", vault: vaultName, force: false });
+    } finally {
+      svc.close();
+    }
+
+    process.stdout.write(JSON.stringify(res, null, 2) + "\n");
+    return;
+  }
+
+  if (cmd === "redaction-check") {
+    const vaultArg = typeof flags.vault === "string" ? expandHome(flags.vault) : null;
+    let vaultConfig;
+
+    if (vaultArg && fs.existsSync(vaultArg) && fs.statSync(vaultArg).isDirectory()) {
+      vaultConfig = {
+        name: path.basename(vaultArg),
+        path: path.resolve(vaultArg),
+        kind: "main",
+      };
+    } else {
+      const cfg = loadBrainConfig();
+      const vName = vaultArg || cfg.defaultVault;
+      vaultConfig = cfg.vaults[vName];
+      if (!vaultConfig) {
+        process.stderr.write(`Unknown vault: ${vName}\n`);
+        process.exit(1);
+      }
+    }
+
+    const files = flags.staged
+      ? getStagedFiles(vaultConfig.path)
+      : positional.slice(1);
+
+    const result = checkFilesForRedaction(vaultConfig, files);
+    if (!result.ok) {
+      process.stderr.write(
+        `[personal-brain] Redaction check FAILED (${result.findings.length} file(s)):\n` +
+          JSON.stringify(result.findings, null, 2) +
+          "\n",
+      );
+      process.exit(1);
+    }
+    if (!flags.quiet) {
+      process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+    }
+    return;
+  }
+
+  if (cmd === "print-mcp-config") {
+    const serverPath = path.join(__dirname, "brain-mcp-server.mjs");
+    const out = {
+      codex_config_toml: [
+        "[mcp_servers.personal_brain]",
+        'command = "node"',
+        `args = ["--no-warnings=ExperimentalWarning", "${serverPath}"]`,
+      ].join("\n"),
+      claude_or_generic_mcp_json: {
+        mcpServers: {
+          personal_brain: {
+            command: "node",
+            args: ["--no-warnings=ExperimentalWarning", serverPath],
+          },
+        },
+      },
+    };
+    process.stdout.write(JSON.stringify(out, null, 2) + "\n");
+    return;
+  }
+
+  const service = new BrainService();
+  try {
+    let result;
+    switch (cmd) {
+      case "bootstrap":
+        result = service.bootstrap({
+          vaults: splitCsv(flags.vault),
+          max_lines: flags["max-lines"] ? Number(flags["max-lines"]) : 200,
+          include_sealed: Boolean(flags["include-sealed"]),
+        });
+        break;
+      case "status":
+        result = service.maintain({
+          action: "status",
+          vault: typeof flags.vault === "string" ? flags.vault : null,
+        });
+        break;
+      case "reindex":
+        result = service.maintain({
+          action: "reindex",
+          vault: typeof flags.vault === "string" ? flags.vault : null,
+          force: Boolean(flags.full),
+        });
+        break;
+      case "lint":
+        result = service.maintain({
+          action: "lint",
+          vault: typeof flags.vault === "string" ? flags.vault : null,
+        });
+        break;
+      case "commit":
+        result = service.maintain({
+          action: "git_commit",
+          vault: typeof flags.vault === "string" ? flags.vault : null,
+          message: typeof flags.message === "string" ? flags.message : null,
+        });
+        break;
+      case "search": {
+        const query = positional.slice(1).join(" ").trim();
+        result = service.search({
+          query,
+          vaults: splitCsv(flags.vault),
+          include_sealed: Boolean(flags["include-sealed"]),
+          domains: splitCsv(flags.domains),
+          types: splitCsv(flags.types),
+          status: splitCsv(flags.status) || ["active"],
+          time_from: typeof flags["time-from"] === "string" ? flags["time-from"] : null,
+          time_to: typeof flags["time-to"] === "string" ? flags["time-to"] : null,
+          limit: flags.limit ? Number(flags.limit) : 10,
+        });
+        break;
+      }
+      case "read": {
+        const target = positional[1];
+        const isPathLike = target && target.endsWith(".md") && !target.includes(":");
+        result = service.read({
+          doc_id: isPathLike ? null : target,
+          path: isPathLike ? target : null,
+          vault: typeof flags.vault === "string" ? flags.vault : null,
+          section: typeof flags.section === "string" ? flags.section : "full",
+          start_line: flags.start ? Number(flags.start) : null,
+          end_line: flags.end ? Number(flags.end) : null,
+        });
+        break;
+      }
+      case "graph":
+        result = service.graph({
+          doc_id: positional[1],
+          vault: typeof flags.vault === "string" ? flags.vault : null,
+          depth: flags.depth ? Number(flags.depth) : 1,
+          direction: typeof flags.direction === "string" ? flags.direction : "both",
+        });
+        break;
+      case "capture":
+        result = service.capture({
+          vault: typeof flags.vault === "string" ? flags.vault : null,
+          kind: typeof flags.kind === "string" ? flags.kind : "session",
+          content: typeof flags.content === "string" ? flags.content : "",
+          title: typeof flags.title === "string" ? flags.title : null,
+          tags: splitCsv(flags.tags) || [],
+          source_ref: typeof flags.source === "string" ? flags.source : null,
+          date: typeof flags.date === "string" ? flags.date : null,
+          idempotency_key: typeof flags.key === "string" ? flags.key : null,
+        });
+        break;
+      default:
+        throw new Error(`Unknown command "${cmd}". Run with --help for usage.`);
+    }
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+  } finally {
+    service.close();
+  }
+}
+
+try {
+  main();
+} catch (err) {
+  process.stderr.write(`[personal-brain] Error (${err.code || "ERROR"}): ${err.message}\n`);
+  if (err.details) {
+    process.stderr.write(JSON.stringify(err.details, null, 2) + "\n");
+  }
+  process.exit(1);
+}
