@@ -81,8 +81,32 @@ Commands:
   lint [--vault <name>]
       Report broken links, stale_after documents, duplicate titles, orphan wiki pages, and quarantine backlog.
 
-  commit [--vault <name>] [--message <msg>]
-      Stage all changes, run the Redaction Gate, and create a local Git commit.
+  commit [--vault <name>] [--message <msg>] [--paths a,b] [--branch <name>]
+      Stage specified paths (or all changes), run the Redaction Gate, and create a local Git commit.
+
+  git-status [--vault <name>] [--remote origin]
+      Show branch, ahead/behind, and dirty/untracked files.
+
+  git-diff [--vault <name>] [--paths a,b] [--ref <ref>] [--staged] [--max-lines 200]
+      Show bounded Git diff and untracked files.
+
+  git-log [--vault <name>] [--path <rel_path>] [--limit 10]
+      Show recent Git commits for the vault or a single file.
+
+  git-branch <branch> [--vault <name>] [--base <ref>] [--no-create]
+      Create or switch to a local Git branch and incrementally reindex.
+
+  git-revert <commit_sha> [--vault <name>]
+      Safely revert a commit (no force/reset) and incrementally reindex.
+
+  git-push [--vault <name>] [--branch <name>] [--remote origin]
+      Redaction-check outgoing commits and push a non-protected topic branch.
+
+  git-pr --title <title> [--body <body>] [--branch <name>] [--base main] [--draft] [--no-push] [--vault <name>]
+      Push topic branch (unless --no-push) and open an idempotent GitHub PR via gh CLI.
+
+  git-sync [--vault <name>] [--base main] [--remote origin] [--cleanup-merged]
+      Fetch remote, fast-forward base branch on a clean tree, and reindex.
 
   redaction-check [--staged | <rel_path...>] [--vault <dir_or_name>]
       Run deterministic redaction checks (used by Git pre-commit hook). Exits 1 on violation.
@@ -252,6 +276,80 @@ function main() {
           action: "git_commit",
           vault: typeof flags.vault === "string" ? flags.vault : null,
           message: typeof flags.message === "string" ? flags.message : null,
+          paths: splitCsv(flags.paths),
+          branch: typeof flags.branch === "string" ? flags.branch : null,
+        });
+        break;
+      case "git-status":
+        result = service.maintain({
+          action: "git_status",
+          vault: typeof flags.vault === "string" ? flags.vault : null,
+          remote: typeof flags.remote === "string" ? flags.remote : "origin",
+        });
+        break;
+      case "git-diff":
+        result = service.maintain({
+          action: "git_diff",
+          vault: typeof flags.vault === "string" ? flags.vault : null,
+          paths: splitCsv(flags.paths),
+          ref: typeof flags.ref === "string" ? flags.ref : null,
+          staged: Boolean(flags.staged),
+          max_lines: flags["max-lines"] ? Number(flags["max-lines"]) : 200,
+        });
+        break;
+      case "git-log":
+        result = service.maintain({
+          action: "git_log",
+          vault: typeof flags.vault === "string" ? flags.vault : null,
+          path: typeof flags.path === "string" ? flags.path : null,
+          limit: flags.limit ? Number(flags.limit) : 10,
+        });
+        break;
+      case "git-branch":
+        result = service.maintain({
+          action: "git_branch",
+          vault: typeof flags.vault === "string" ? flags.vault : null,
+          branch: positional[1] || (typeof flags.branch === "string" ? flags.branch : null),
+          base: typeof flags.base === "string" ? flags.base : null,
+          create: !flags["no-create"],
+        });
+        break;
+      case "git-revert":
+        result = service.maintain({
+          action: "git_revert",
+          vault: typeof flags.vault === "string" ? flags.vault : null,
+          commit_sha: positional[1] || (typeof flags.sha === "string" ? flags.sha : null),
+        });
+        break;
+      case "git-push":
+        result = service.maintain({
+          action: "git_push",
+          vault: typeof flags.vault === "string" ? flags.vault : null,
+          remote: typeof flags.remote === "string" ? flags.remote : "origin",
+          branch: typeof flags.branch === "string" ? flags.branch : null,
+          set_upstream: !flags["no-upstream"],
+        });
+        break;
+      case "git-pr":
+        result = service.maintain({
+          action: "git_create_pr",
+          vault: typeof flags.vault === "string" ? flags.vault : null,
+          title: typeof flags.title === "string" ? flags.title : null,
+          body: typeof flags.body === "string" ? flags.body : "",
+          base: typeof flags.base === "string" ? flags.base : null,
+          branch: typeof flags.branch === "string" ? flags.branch : null,
+          remote: typeof flags.remote === "string" ? flags.remote : "origin",
+          draft: Boolean(flags.draft),
+          push: !flags["no-push"],
+        });
+        break;
+      case "git-sync":
+        result = service.maintain({
+          action: "git_sync",
+          vault: typeof flags.vault === "string" ? flags.vault : null,
+          remote: typeof flags.remote === "string" ? flags.remote : "origin",
+          base: typeof flags.base === "string" ? flags.base : null,
+          cleanup_merged: Boolean(flags["cleanup-merged"]),
         });
         break;
       case "search": {

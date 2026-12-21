@@ -10,6 +10,7 @@ import {
 import { buildFtsQueries, extractQueryTerms, segmentForIndex } from "./tokenizer.mjs";
 
 const IGNORED_DIRS = new Set([".git", ".brain", ".brain-index", "node_modules", ".obsidian"]);
+const IGNORED_ROOT_FILES = new Set(["README.md", "AGENTS.md", "CLAUDE.md"]);
 
 function normalizePathPosix(p) {
   return p.split(path.sep).join("/");
@@ -18,12 +19,14 @@ function normalizePathPosix(p) {
 function collectMarkdownFiles(rootDir, currentDir = rootDir, out = []) {
   if (!fs.existsSync(currentDir)) return out;
   const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+  const isRoot = currentDir === rootDir;
   for (const entry of entries) {
     if (IGNORED_DIRS.has(entry.name)) continue;
     const full = path.join(currentDir, entry.name);
     if (entry.isDirectory()) {
       collectMarkdownFiles(rootDir, full, out);
     } else if (entry.isFile() && entry.name.endsWith(".md")) {
+      if (isRoot && IGNORED_ROOT_FILES.has(entry.name)) continue;
       out.push(normalizePathPosix(path.relative(rootDir, full)));
     }
   }

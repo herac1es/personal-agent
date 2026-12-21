@@ -43,8 +43,9 @@ For every approved update:
 3. If recurring successful workflows appear across sessions, draft a reusable `playbooks/<slug>.md` (`type: "Playbook"`).
 4. Refresh `profile/active-focus.md` if needed while keeping total `profile/*` lines `<= 200`.
 
-## Step 5: Verify & Snapshot in Git
+## Step 5: Verify, Snapshot in Git & Optional PR
 
-1. Re-run `brain_maintain(action: "lint")` to confirm broken links / budget issues improved.
-2. Call `brain_maintain(action: "git_commit", message: "chore(dream): consolidate YYYY-MM-DD ...")` so the user can review everything with `git show --stat` / `git diff HEAD~1` or roll back cleanly.
-3. Report concisely: what was consolidated, remaining lint items, and any conflicts awaiting user input.
+1. Re-run `brain_maintain(action: "lint")` and `brain_maintain(action: "git_status")` to verify link integrity, profile budget, and exact changed files.
+2. Call `brain_maintain(action: "git_commit", paths: [...], branch: "brain/dream-YYYY-MM-DD", message: "chore(dream): consolidate YYYY-MM-DD ...")` so the user can review everything with `git_diff` / `git_log` or safely undo via `brain_maintain(action: "git_revert", commit_sha: "...")`.
+3. If the user wants remote sync against a protected `main` branch, call `brain_maintain(action: "git_create_pr", title: "chore(dream): consolidate YYYY-MM-DD", body: "...")`.
+4. Report concisely: what was consolidated, remaining lint items, commit/PR links, and any conflicts awaiting user input.

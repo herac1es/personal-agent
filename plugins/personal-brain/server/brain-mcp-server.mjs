@@ -241,19 +241,32 @@ const TOOLS = [
   {
     name: "brain_maintain",
     description:
-      "Run deterministic vault maintenance: 'status' (stats + profile line budget), 'lint' (broken links, stale_after, duplicate titles, orphan wiki pages, quarantine backlog), 'reindex' (incremental or full rebuild from Markdown SSOT), or 'git_commit' (redaction-checked local git snapshot).",
+      "Run deterministic vault maintenance and safe Git version control: health/index ('status', 'lint', 'reindex'), read-only Git inspection ('git_status', 'git_diff', 'git_log'), and protected-main-safe Git/PR versioning ('git_branch', 'git_commit' with optional scoped paths/branch, 'git_revert' with auto-reindex, 'git_push' blocking direct push to protected default branch, 'git_create_pr' via gh CLI, 'git_sync' fast-forward sync).",
     inputSchema: {
       type: "object",
       required: ["action"],
       properties: {
         action: {
           type: "string",
-          enum: ["status", "lint", "reindex", "git_commit"],
-          description: "Maintenance action to run.",
+          enum: [
+            "status",
+            "lint",
+            "reindex",
+            "git_status",
+            "git_diff",
+            "git_log",
+            "git_branch",
+            "git_commit",
+            "git_revert",
+            "git_push",
+            "git_create_pr",
+            "git_sync",
+          ],
+          description: "Maintenance or Git versioning action to run.",
         },
         vault: {
           type: "string",
-          description: "Optional vault name (defaults to mounted non-sealed vaults).",
+          description: "Optional vault name (defaults to defaultVault for mutating Git actions, or all mounted non-sealed vaults for read-only actions).",
         },
         force: {
           type: "boolean",
@@ -262,7 +275,85 @@ const TOOLS = [
         },
         message: {
           type: "string",
-          description: "Optional Git commit message when action='git_commit'.",
+          description: "Git commit message when action='git_commit'.",
+        },
+        paths: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional vault-relative file/directory paths to scope 'git_commit' or 'git_diff'.",
+        },
+        path: {
+          type: "string",
+          description: "Optional vault-relative file/directory path to filter 'git_log'.",
+        },
+        ref: {
+          type: "string",
+          description: "Optional commit SHA or range (e.g. 'HEAD~1..HEAD') for 'git_diff'.",
+        },
+        staged: {
+          type: "boolean",
+          default: false,
+          description: "When action='git_diff', inspect staged changes instead of working tree.",
+        },
+        max_lines: {
+          type: "number",
+          default: 200,
+          description: "Maximum diff lines returned by 'git_diff' (1–1000).",
+        },
+        limit: {
+          type: "number",
+          default: 10,
+          description: "Maximum commits returned by 'git_log' (1–50).",
+        },
+        branch: {
+          type: "string",
+          description: "Topic branch name for 'git_branch', 'git_commit' (auto-switch/create before commit), 'git_push', or 'git_create_pr'.",
+        },
+        base: {
+          type: "string",
+          description: "Base branch/ref for 'git_branch', 'git_create_pr', or 'git_sync' (defaults to detected default branch such as 'main').",
+        },
+        create: {
+          type: "boolean",
+          default: true,
+          description: "When action='git_branch', create the branch if it does not exist locally.",
+        },
+        commit_sha: {
+          type: "string",
+          description: "Commit SHA to safely revert when action='git_revert'.",
+        },
+        remote: {
+          type: "string",
+          default: "origin",
+          description: "Git remote name for 'git_status', 'git_push', 'git_create_pr', or 'git_sync'.",
+        },
+        set_upstream: {
+          type: "boolean",
+          default: true,
+          description: "When action='git_push' on current topic branch, pass '-u' to set upstream tracking.",
+        },
+        title: {
+          type: "string",
+          description: "Pull request title when action='git_create_pr'.",
+        },
+        body: {
+          type: "string",
+          description: "Pull request Markdown body when action='git_create_pr'.",
+        },
+        draft: {
+          type: "boolean",
+          default: false,
+          description: "Open pull request as draft when action='git_create_pr'.",
+        },
+        push: {
+          type: "boolean",
+          default: true,
+          description: "When action='git_create_pr', push the topic branch before creating the PR.",
+        },
+        cleanup_merged: {
+          type: "boolean",
+          default: false,
+          description: "When action='git_sync', delete the previous local topic branch if it is already merged into base.",
         },
       },
     },
