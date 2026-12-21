@@ -1,0 +1,65 @@
+{
+  // Christopher Nolan's Dark Knight Trilogy — Dark Mode ("Gotham Nocturne")
+  // 70mm IMAX rain-washed obsidian surfaces, matte utility-brass primary controls,
+  // Applied Sciences sonar cyan accents, ember-copper highlights, and pure-vector animated overlays.
+  "id": "dark-knight-dark",
+  "label": "Dark Knight",
+  "mode": "dark",
+  "seeds": {
+    "background": "#0a0d12",
+    "foreground": "#e4e9f2",
+    "primary": "#d6a33c",
+    "primaryForeground": "#0a0d12",
+    "codeForeground": "#92cbf5",
+    "sidebar": "#0e131b",
+    "card": "#141a24",
+    "homeGlow": "#4d8ac440",
+    "border": "#92acc924",
+    "cardBorder": "#a3bddb30",
+    "link": "#79b8ec",
+    "success": "#5dc794",
+    "warning": "#e6ae45",
+    "error": "#ea6b6b",
+    "sidebarStrong": "#07090d",
+    "cardStrong": "#19212e",
+    "borderStrong": "#a8c2e047",
+    "cardBorderStrong": "#bdd4ee5c"
+  },
+  "syntax": {
+    "comment": "#6f7f96",
+    "punctuation": "#8191a8",
+    "property": "#bdd0e6",
+    "deleted": "#eb6c6c",
+    "inserted": "#60c994",
+    "tag": "#69b6ea",
+    "constant": "#d9a446",
+    "number": "#eb9760",
+    "string": "#88cc9b",
+    "attrName": "#dbb46c",
+    "builtin": "#a4afe8",
+    "operator": "#8cb0d1",
+    "variable": "#dce3ed",
+    "attrValue": "#88cc9b",
+    "keyword": "#79b4eb",
+    "function": "#e6b95c",
+    "className": "#6fd1c8",
+    "regex": "#eb7676"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/home-dark.svg",
+      "rendering": "auto",
+      "opacity": 0.98
+    },
+    "chat": {
+      "src": "assets/chat-dark.svg",
+      "rendering": "auto",
+      "opacity": 0.96
+    },
+    "chatColumn": {
+      "src": "assets/chat-column-dark.svg",
+      "rendering": "auto",
+      "opacity": 0.92
+    }
+  }
+}

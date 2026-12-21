@@ -1,0 +1,65 @@
+{
+  // Marvel's Spider-Man — Light Mode ("Sunlit Manhattan")
+  // Bright low-glare sunlit alabaster surfaces, iconic Spider-Suit crimson primary controls,
+  // Midtown cobalt code/link accents, crisp semantic comic-ink Prism syntax, and pure-vector animated overlays.
+  "id": "spider-man-light",
+  "label": "Spider-Man",
+  "mode": "light",
+  "seeds": {
+    "background": "#f4f6fa",
+    "foreground": "#141b29",
+    "primary": "#c4232e",
+    "primaryForeground": "#ffffff",
+    "codeForeground": "#184c96",
+    "sidebar": "#eaeef5",
+    "card": "#ffffff",
+    "homeGlow": "#3b82d626",
+    "border": "#172c4d21",
+    "cardBorder": "#172c4d2b",
+    "link": "#1854ab",
+    "success": "#16784a",
+    "warning": "#9a5708",
+    "error": "#b91c2b",
+    "sidebarStrong": "#dde5f1",
+    "cardStrong": "#ffffff",
+    "borderStrong": "#13264540",
+    "cardBorderStrong": "#13264552"
+  },
+  "syntax": {
+    "comment": "#5b6a82",
+    "punctuation": "#54637a",
+    "property": "#243f66",
+    "deleted": "#b91c2b",
+    "inserted": "#157548",
+    "tag": "#b81e2c",
+    "constant": "#742e9c",
+    "number": "#b54b0e",
+    "string": "#176d44",
+    "attrName": "#1650a6",
+    "builtin": "#4642ad",
+    "operator": "#364d6e",
+    "variable": "#1a253a",
+    "attrValue": "#176d44",
+    "keyword": "#b81e2c",
+    "function": "#1650a6",
+    "className": "#0b6d78",
+    "regex": "#965307"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/home-light.svg",
+      "rendering": "auto",
+      "opacity": 0.96
+    },
+    "chat": {
+      "src": "assets/chat-light.svg",
+      "rendering": "auto",
+      "opacity": 0.96
+    },
+    "chatColumn": {
+      "src": "assets/chat-column-light.svg",
+      "rendering": "auto",
+      "opacity": 0.94
+    }
+  }
+}

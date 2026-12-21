@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <!-- Cobalt & Brushed Silver Collector Shield Bevel (matches Dark Knight hardware series) -->
+    <linearGradient id="cobaltBevel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#eaf2fd"/>
+      <stop offset="26%" stop-color="#2e6dcf"/>
+      <stop offset="68%" stop-color="#153c82"/>
+      <stop offset="100%" stop-color="#0b1f47"/>
+    </linearGradient>
+    <!-- Rich Dimensional Spider-Suit Crimson Face with Subtle Edge Depth -->
+    <radialGradient id="crimsonFace" cx="46%" cy="38%" r="64%">
+      <stop offset="0%" stop-color="#e32e3c"/>
+      <stop offset="56%" stop-color="#ba1c29"/>
+      <stop offset="100%" stop-color="#780d17"/>
+    </radialGradient>
+    <radialGradient id="topSpec" cx="50%" cy="14%" r="58%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="58%" stop-color="#ff8a93" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#780d17" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="spiderWhiteL" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="75%" stop-color="#f2f6fc"/>
+      <stop offset="100%" stop-color="#d5e1f2"/>
+    </linearGradient>
+    <linearGradient id="spiderWhiteR" x1="0.2" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f4f8fd"/>
+      <stop offset="70%" stop-color="#dce7f7"/>
+      <stop offset="100%" stop-color="#bdd0eb"/>
+    </linearGradient>
+    <clipPath id="shieldClip">
+      <polygon points="39,20 89,20 108,39 108,89 89,108 39,108 20,89 20,39"/>
+    </clipPath>
+  </defs>
+
+  <!-- Outer Chamfered Collector Shield (~11% breathing margin, crisp on Dark & Light UI) -->
+  <polygon
+    points="36,14 92,14 114,36 114,92 92,114 36,114 14,92 14,36"
+    fill="url(#crimsonFace)"
+    stroke="url(#cobaltBevel)"
+    stroke-width="3"
+    stroke-linejoin="miter"
+  />
+
+  <!-- Authentic Curved-Scallop Suit Webbing + Top Specular Sheen -->
+  <g clip-path="url(#shieldClip)">
+    <g fill="none" stroke="#24050a" stroke-opacity="0.3" stroke-width="1">
+      <line x1="64" y1="64" x2="64" y2="16"/>
+      <line x1="64" y1="64" x2="64" y2="112"/>
+      <line x1="64" y1="64" x2="16" y2="64"/>
+      <line x1="64" y1="64" x2="112" y2="64"/>
+      <line x1="64" y1="64" x2="26" y2="26"/>
+      <line x1="64" y1="64" x2="102" y2="26"/>
+      <line x1="64" y1="64" x2="26" y2="102"/>
+      <line x1="64" y1="64" x2="102" y2="102"/>
+      <!-- Inward-scalloped concentric web rings -->
+      <path d="M64,45 Q70,50 77,51 Q78,58 83,64 Q78,70 77,77 Q70,78 64,83 Q58,78 51,77 Q50,70 45,64 Q50,58 51,51 Q58,50 64,45 Z"/>
+      <path d="M64,28 Q75,37 89,39 Q91,53 100,64 Q91,75 89,89 Q75,91 64,100 Q53,91 39,89 Q37,75 28,64 Q37,53 39,39 Q53,37 64,28 Z"/>
+    </g>
+    <rect x="18" y="18" width="92" height="92" fill="url(#topSpec)"/>
+  </g>
+
+  <!-- Crisp Inner Bezel & Machined Accent Ticks -->
+  <polygon
+    points="39,20 89,20 108,39 108,89 89,108 39,108 20,89 20,39"
+    fill="none"
+    stroke="#ffffff"
+    stroke-opacity="0.34"
+    stroke-width="1"
+  />
+  <line x1="53" y1="24.5" x2="75" y2="24.5" stroke="#ffffff" stroke-opacity="0.45" stroke-width="1"/>
+  <line x1="56" y1="103.5" x2="72" y2="103.5" stroke="#9ac2f5" stroke-opacity="0.52" stroke-width="1"/>
+
+  <!-- Grounded Drop Shadow Under 3D Faceted White Spider Emblem -->
+  <g transform="translate(0, 2.4)" fill="#260408" fill-opacity="0.58">
+    <polygon points="64,45 69.5,55 64,62 58.5,55"/>
+    <polygon points="64,63 71.5,73 64,92 56.5,73"/>
+    <polygon points="67,55 75.5,41 79.5,29 78.5,44 69,58"/>
+    <polygon points="68,58 86.5,45.5 99,34 88.5,51 69,61"/>
+    <polygon points="68,62 89.5,67 97,86.5 86.5,71 67,65"/>
+    <polygon points="67,65 81.5,79.5 78.5,97 76,81.5 66,68"/>
+    <polygon points="61,55 52.5,41 48.5,29 49.5,44 59,58"/>
+    <polygon points="60,58 41.5,45.5 29,34 39.5,51 59,61"/>
+    <polygon points="60,62 38.5,67 31,86.5 41.5,71 61,65"/>
+    <polygon points="61,65 46.5,79.5 49.5,97 52,81.5 62,68"/>
+  </g>
+
+  <!-- 3D Two-Facet Machined White Spider Emblem (Lit Left / Subtle Cool Right) -->
+  <g fill="url(#spiderWhiteL)">
+    <polygon points="64,45 58.5,55 64,62"/>
+    <polygon points="64,63 56.5,73 64,92"/>
+    <polygon points="61,55 52.5,41 48.5,29 49.5,44 59,58"/>
+    <polygon points="60,58 41.5,45.5 29,34 39.5,51 59,61"/>
+    <polygon points="60,62 38.5,67 31,86.5 41.5,71 61,65"/>
+    <polygon points="61,65 46.5,79.5 49.5,97 52,81.5 62,68"/>
+  </g>
+  <g fill="url(#spiderWhiteR)">
+    <polygon points="64,45 69.5,55 64,62"/>
+    <polygon points="64,63 71.5,73 64,92"/>
+    <polygon points="67,55 75.5,41 79.5,29 78.5,44 69,58"/>
+    <polygon points="68,58 86.5,45.5 99,34 88.5,51 69,61"/>
+    <polygon points="68,62 89.5,67 97,86.5 86.5,71 67,65"/>
+    <polygon points="67,65 81.5,79.5 78.5,97 76,81.5 66,68"/>
+  </g>
+  <line x1="64" y1="45.5" x2="64" y2="91" stroke="#ffffff" stroke-opacity="0.72" stroke-width="0.8"/>
+</svg>
