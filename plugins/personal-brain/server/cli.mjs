@@ -12,7 +12,7 @@ import {
 import {
   BrainError,
   checkFilesForRedaction,
-  getStagedFiles,
+  checkStagedForRedaction,
   initVault,
 } from "./vault.mjs";
 
@@ -215,11 +215,9 @@ function main() {
       }
     }
 
-    const files = flags.staged
-      ? getStagedFiles(vaultConfig.path)
-      : positional.slice(1);
-
-    const result = checkFilesForRedaction(vaultConfig, files);
+    const result = flags.staged
+      ? checkStagedForRedaction(vaultConfig)
+      : checkFilesForRedaction(vaultConfig, positional.slice(1));
     if (!result.ok) {
       process.stderr.write(
         `[personal-brain] Redaction check FAILED (${result.findings.length} file(s)):\n` +
@@ -309,7 +307,12 @@ function main() {
           action: "git_commit",
           vault: typeof flags.vault === "string" ? flags.vault : null,
           message: typeof flags.message === "string" ? flags.message : null,
-          paths: splitCsv(flags.paths),
+          paths:
+            flags.paths === undefined
+              ? null
+              : typeof flags.paths === "string"
+                ? splitCsv(flags.paths) || []
+                : [],
           branch: typeof flags.branch === "string" ? flags.branch : null,
         });
         break;

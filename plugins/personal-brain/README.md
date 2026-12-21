@@ -1,14 +1,14 @@
 # Personal Brain Plugin (`personal-brain`)
 
-A 100% local, zero-cloud, zero-dependency Node.js 22 knowledge base and memory engine for personal super-agents (Antigravity, local Codex, Claude Code, and CLI scripts).
+A 100% local, zero-cloud, zero-dependency Node.js (`>= 22.13`) knowledge base and memory engine for personal super-agents (Antigravity, local Codex, Claude Code, and CLI scripts).
 
 ## Core Architecture
 
 - **Markdown (OKF v0.3) + Git as SSOT**: Your personal knowledge lives in a separate private Git repository (your own `personal-brain` vault anywhere on disk), never inside this plugin code repo. Every wiki page combines OKF v0.3 YAML frontmatter (`type`, `title`, `description`, `status`, `superseded_by`, `stale_after`, `sources`, `x-brain`) with GBrain's dual-section layout (`## Compiled Truth` + append-only `## Timeline`).
 - **Disposable Local SQLite Index**: `.brain-index/index.sqlite` (`.gitignore`d) uses Node 22 built-in `node:sqlite` with FTS5, a hybrid CJK tokenizer (`Intl.Segmenter("zh-CN")` + sliding CJK bigrams + preserved ASCII/code sub-tokens), and deterministic link extraction (`[[wikilinks]]`, `x-brain.relations`, `superseded_by`, `sources`). Deleting `.brain-index/` and running `brain reindex --full` rebuilds 100% of the index from Markdown.
 - **Agent-Native Progressive Reading**: `brain_search` returns compact L0/L1 hits (metadata, heading path, exact line numbers, snippet, `abs_path`, and `match_signals`), and `brain_read` fetches targeted L2 sections (`compiled_truth`, `timeline`, line range, or full file) plus `content_hash` for optimistic concurrency locking.
-- **Fail-Closed Redaction Gate**: Every MCP write (`brain_capture`, `brain_upsert`) and Git `pre-commit` hook scans against built-in secret/PII rules plus `.brain/redaction.json` custom blocked domains and keywords.
-- **Optional Encrypted Privacy Vault (`sealed`)**: Ultra-sensitive records (ID scans, banking details, medical originals) can live in a separate on-demand encrypted vault (`age` / `git-crypt` / `gocryptfs`). Even when mounted, `sealed` is excluded from default searches unless explicitly requested (`include_sealed: true`).
+- **Fail-Closed Redaction Gate**: Every MCP write (`brain_capture`, `brain_upsert`), Git `pre-commit` hook (scanning actual staged index blobs), and outgoing `git_push` / `git_create_pr` (scanning outgoing commit blobs including merge resolutions) checks built-in secret/PII rules plus `.brain/redaction.json` and optional gitignored `.brain/redaction.local.json` overrides.
+- **Optional Encrypted Privacy Vault (`sealed`)**: Ultra-sensitive records (ID scans, banking details, medical originals) should live inside an encrypted filesystem volume (`gocryptfs`, APFS encrypted volume, or LUKS) so both Markdown files and `.brain-index/index.sqlite` stay encrypted at rest (do not rely on `git-crypt` alone, which leaves unlocked working-tree files and SQLite plaintext). Even when mounted, `sealed` is excluded from default searches and unqualified reads unless explicitly targeted (`include_sealed: true` or `vault: "sealed"`).
 
 ## MCP Tools
 
@@ -81,7 +81,7 @@ node --no-warnings=ExperimentalWarning plugins/personal-brain/server/cli.mjs pri
 
 ### 5. Optional Encrypted Privacy Vault (`sealed`)
 
-When you need to store ultra-sensitive documents outside the main vault, initialize a separate encrypted folder (e.g., inside a `gocryptfs` mount or `git-crypt`-protected repo):
+When you need to store ultra-sensitive documents outside the main vault, initialize a separate vault inside an encrypted filesystem volume (such as `gocryptfs`, an encrypted APFS disk image, or LUKS) so both Markdown notes and `.brain-index/index.sqlite` remain encrypted at rest:
 
 ```bash
 node --no-warnings=ExperimentalWarning plugins/personal-brain/server/cli.mjs init \

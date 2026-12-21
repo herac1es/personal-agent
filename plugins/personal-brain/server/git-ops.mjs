@@ -5,6 +5,7 @@ import { loadRedactionConfig, scanForRedaction } from "./redaction.mjs";
 import {
   BrainError,
   checkFilesForRedaction,
+  checkStagedForRedaction,
   getStagedFiles,
   resolveSafeVaultPath,
 } from "./vault.mjs";
@@ -228,26 +229,20 @@ function checkOutgoingCommitsRedaction(vaultConfig, remote, baseBranch, sourceRe
     return { ok: true, checked_commits: 0, checked_blobs: 0, findings: [] };
   }
 
+  // Only exclude commits verified to exist on the remote tracking base branch.
+  // On a fresh remote without refs/remotes/<remote>/<base>, scan all reachable commits.
   let revRange = sourceRef;
   const remoteBaseRef = `refs/remotes/${remote}/${baseBranch}`;
-  const localBaseRef = `refs/heads/${baseBranch}`;
   if (
     runCommand("git", ["rev-parse", "--verify", "--quiet", remoteBaseRef], cwd, { allowFail: true })
       .ok
   ) {
     revRange = `${remoteBaseRef}..${sourceRef}`;
-  } else if (
-    sourceRef !== localBaseRef &&
-    runCommand("git", ["rev-parse", "--verify", "--quiet", localBaseRef], cwd, { allowFail: true })
-      .ok
-  ) {
-    revRange = `${localBaseRef}..${sourceRef}`;
   }
 
-  const revList = runCommand("git", ["rev-list", revRange], cwd, { allowFail: true });
-  if (!revList.ok) {
-    return { ok: true, checked_commits: 0, checked_blobs: 0, findings: [] };
-  }
+  const revList = runCommand("git", ["rev-list", revRange], cwd, {
+    errorCode: "REDACTION_SCAN_FAILED",
+  });
   const commits = revList.stdout
     .split(/\r?\n/)
     .map((s) => s.trim())
@@ -257,13 +252,13 @@ function checkOutgoingCommitsRedaction(vaultConfig, remote, baseBranch, sourceRe
   const findings = [];
 
   for (const commitSha of commits) {
+    // Pass -m so merge-commit conflict resolutions are also enumerated against each parent.
     const treeDiff = runCommand(
       "git",
-      ["diff-tree", "--no-commit-id", "-r", "--raw", "--root", "--no-renames", commitSha],
+      ["diff-tree", "--no-commit-id", "-m", "-r", "--raw", "--root", "--no-renames", commitSha],
       cwd,
-      { allowFail: true },
+      { errorCode: "REDACTION_SCAN_FAILED" },
     );
-    if (!treeDiff.ok) continue;
 
     for (const line of treeDiff.stdout.split(/\r?\n/)) {
       if (!line.startsWith(":")) continue;
@@ -286,8 +281,11 @@ function checkOutgoingCommitsRedaction(vaultConfig, remote, baseBranch, sourceRe
           maxBuffer: 20 * 1024 * 1024,
           stdio: ["ignore", "pipe", "pipe"],
         });
-      } catch {
-        continue;
+      } catch (err) {
+        throw new BrainError(
+          `Failed to scan outgoing blob "${relPath}" (${newOid.slice(0, 7)}) in commit ${commitSha.slice(0, 7)}: ${err.message}`,
+          "REDACTION_SCAN_FAILED",
+        );
       }
       if (buf.subarray(0, 4096).includes(0)) continue;
 
@@ -547,15 +545,25 @@ export function gitCommitVault(vaultConfig, optionsOrMessage = null) {
         : {};
 
   const { message = null, paths = null, branch = null } = opts;
-  let switchedBranch = false;
+  const hasExplicitPaths = paths !== null && paths !== undefined;
+  if (hasExplicitPaths && !Array.isArray(paths)) {
+    throw new BrainError("paths must be an array of vault-relative paths.", "INVALID_PATH");
+  }
+  const scoped = hasExplicitPaths ? normalizeScopedPaths(cwd, paths) : [];
+  if (hasExplicitPaths && scoped.length === 0) {
+    throw new BrainError(
+      "paths was explicitly provided but resolved to no valid paths; omit paths for a full commit or pass non-empty relative paths.",
+      "INVALID_PATH",
+    );
+  }
 
+  let switchedBranch = false;
   if (branch) {
     const branchRes = gitBranchVault(vaultConfig, { branch, create: true });
     switchedBranch = branchRes.switched;
   }
 
   const currentBranch = getCurrentBranch(cwd);
-  const scoped = normalizeScopedPaths(cwd, paths);
 
   if (scoped.length > 0) {
     const scopedRaw = runCommand(
@@ -631,7 +639,7 @@ export function gitCommitVault(vaultConfig, optionsOrMessage = null) {
 
   runCommand("git", ["add", "-A"], cwd);
   const staged = getStagedFiles(cwd);
-  const redaction = checkFilesForRedaction(vaultConfig, staged);
+  const redaction = checkStagedForRedaction(vaultConfig);
   if (!redaction.ok) {
     runCommand("git", ["reset", "HEAD"], cwd, { allowFail: true });
     throw new BrainError(
@@ -734,14 +742,16 @@ export function gitPushVault(
     );
   }
 
-  if (targetBranch === currentBranch) {
-    const args = setUpstream
-      ? ["push", "-u", safeRemote, currentBranch]
-      : ["push", safeRemote, currentBranch];
-    runCommand("git", args, cwd);
-  } else {
-    runCommand("git", ["push", safeRemote, `${sourceRef}:refs/heads/${targetBranch}`], cwd);
-  }
+  // Always use an explicit destination refspec so remote.<name>.push rules cannot remap to main
+  const pushRefspec =
+    targetBranch === currentBranch
+      ? `refs/heads/${currentBranch}:refs/heads/${targetBranch}`
+      : `${sourceRef}:refs/heads/${targetBranch}`;
+  const pushArgs =
+    targetBranch === currentBranch && setUpstream
+      ? ["push", "-u", safeRemote, pushRefspec]
+      : ["push", safeRemote, pushRefspec];
+  runCommand("git", pushArgs, cwd);
 
   return {
     vault: vaultConfig.name,
