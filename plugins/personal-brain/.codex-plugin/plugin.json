@@ -1,0 +1,25 @@
+{
+  "name": "personal-brain",
+  "version": "0.1.0",
+  "description": "100% local, zero-cloud personal super-agent knowledge base built on OKF v0.3 Markdown + Git SSOT, disposable SQLite CJK FTS5 index, deterministic wikilink graph, fail-closed redaction gate, and MCP progressive reading.",
+  "author": {
+    "name": "malishen"
+  },
+  "homepage": "https://github.com/herac1es/personal-agent",
+  "keywords": ["personal-brain", "knowledge-base", "okf", "llm-wiki", "sqlite", "mcp"],
+  "skills": "./skills/",
+  "mcpServers": "./.codex-plugin/mcp.json",
+  "interface": {
+    "displayName": "Personal Brain",
+    "shortDescription": "Local OKF Markdown + SQLite CJK knowledge base",
+    "longDescription": "Query, capture, and consolidate personal knowledge, preferences, decisions, and desensitized engineering notes via 7 progressive-reading MCP tools backed by a 100% local Git + OKF v0.3 Markdown vault and disposable SQLite CJK FTS5 index.",
+    "developerName": "malishen",
+    "category": "Productivity",
+    "capabilities": ["Read", "Write"],
+    "defaultPrompt": [
+      "读取我的个人大脑画像和近期重点，帮我结合历史偏好规划下一步",
+      "把这次对话的脱敏技术结论和决策沉淀到 personal-brain",
+      "对 personal-brain 执行一次 Dream Cycle 整理：检查 lint、梳理近期会话并生成可审查的提交"
+    ]
+  }
+}

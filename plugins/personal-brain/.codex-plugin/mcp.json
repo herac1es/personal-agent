@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "personal_brain": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "--no-warnings=ExperimentalWarning",
+        "server/brain-mcp-server.mjs"
+      ],
+      "cwd": "."
+    }
+  }
+}

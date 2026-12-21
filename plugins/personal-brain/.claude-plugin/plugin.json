@@ -1,0 +1,19 @@
+{
+  "name": "personal-brain",
+  "version": "0.1.0",
+  "description": "100% local, zero-cloud personal super-agent knowledge base built on OKF v0.3 Markdown + Git SSOT, disposable SQLite CJK FTS5 index, deterministic wikilink graph, fail-closed redaction gate, and MCP progressive reading.",
+  "author": {
+    "name": "malishen"
+  },
+  "repository": "https://github.com/herac1es/personal-agent",
+  "keywords": ["personal-brain", "knowledge-base", "okf", "llm-wiki", "sqlite", "mcp"],
+  "mcpServers": {
+    "personal_brain": {
+      "command": "node",
+      "args": [
+        "--no-warnings=ExperimentalWarning",
+        "${CLAUDE_PLUGIN_ROOT}/server/brain-mcp-server.mjs"
+      ]
+    }
+  }
+}

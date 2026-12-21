@@ -24,14 +24,39 @@ A 100% local, zero-cloud, zero-dependency Node.js 22 knowledge base and memory e
 
 ## Quick Start
 
-### 1. Install Plugin into Antigravity
+### 1. Install Plugin (Antigravity / Claude Code / Codex)
+
+**Antigravity**:
 
 ```bash
 mkdir -p ~/.gemini/config/plugins
 ln -sfn /home/malishen/github.com/personal-agent/plugins/personal-brain ~/.gemini/config/plugins/personal-brain
 ```
 
-### 2. Initialize Your Private Vault
+**Claude Code** (via `.claude-plugin/marketplace.json`):
+
+```bash
+claude plugin marketplace add /home/malishen/github.com/personal-agent
+claude plugin install personal-brain@personal-agent --scope user
+```
+
+**Codex** (via `.agents/plugins/marketplace.json`):
+
+```bash
+codex plugin marketplace add /home/malishen/github.com/personal-agent
+codex plugin add personal-brain@personal-agent
+```
+
+### 2. Host Layout
+
+| Component | Antigravity | Claude Code | Codex |
+| :--- | :--- | :--- | :--- |
+| Manifest | `plugin.json` | `.claude-plugin/plugin.json` | `.codex-plugin/plugin.json` |
+| MCP server | `mcp_config.json` | Inline `mcpServers` in `.claude-plugin/plugin.json` | `.codex-plugin/mcp.json` (`cwd: "."`) |
+| Skills | `skills/brain-capture`, `skills/brain-dream` | Shared `skills/` | Shared `skills/` |
+| Rules | `rules/AGENTS.md` | Optional: copy summary into `~/.claude/CLAUDE.md` | Optional: copy summary into `~/.codex/AGENTS.md` |
+
+### 3. Initialize Your Private Vault
 
 ```bash
 node --no-warnings=ExperimentalWarning plugins/personal-brain/server/cli.mjs init \
@@ -42,7 +67,7 @@ node --no-warnings=ExperimentalWarning plugins/personal-brain/server/cli.mjs ini
 
 This creates the directory scaffold, `.brain/schema.json`, `.brain/redaction.json`, starter `profile/*` templates, the Git `pre-commit` redaction hook, `~/.config/personal-brain/config.json`, and the initial SQLite index.
 
-### 3. Share the Same Brain with Codex or Claude Code
+### 4. Manual MCP Snippet (Optional, for Other Hosts)
 
 Run:
 
@@ -50,9 +75,7 @@ Run:
 node --no-warnings=ExperimentalWarning plugins/personal-brain/server/cli.mjs print-mcp-config
 ```
 
-Copy the generated `[mcp_servers.personal_brain]` block into `~/.codex/config.toml` (or JSON snippet into Claude Code) so every agent shares the exact same local knowledge base.
-
-### 4. Optional Encrypted Privacy Vault (`sealed`)
+### 5. Optional Encrypted Privacy Vault (`sealed`)
 
 When you need to store ultra-sensitive documents outside the main vault, initialize a separate encrypted folder (e.g., inside a `gocryptfs` mount or `git-crypt`-protected repo):
 

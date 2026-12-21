@@ -1,0 +1,13 @@
+{
+  "name": "personal-agent",
+  "plugins": [
+    {
+      "name": "personal-brain",
+      "source": {
+        "source": "local",
+        "path": "./plugins/personal-brain"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

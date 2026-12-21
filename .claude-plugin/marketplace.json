@@ -1,11 +1,17 @@
 {
   "name": "personal-agent",
+  "description": "Personal Antigravity, Claude Code, and Codex plugins (codex-subagent and personal-brain).",
   "owner": { "name": "malishen" },
   "plugins": [
     {
       "name": "codex-subagent",
       "source": "./plugins/codex-subagent",
       "description": "Delegate coding, review, and analysis tasks to local OpenAI Codex via an MCP bridge with recursion guards."
+    },
+    {
+      "name": "personal-brain",
+      "source": "./plugins/personal-brain",
+      "description": "100% local, zero-cloud personal super-agent knowledge base built on OKF v0.3 Markdown + Git SSOT, SQLite CJK FTS5 index, wikilink graph, and fail-closed redaction gate."
     }
   ]
 }
