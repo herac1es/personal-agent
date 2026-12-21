@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1200" preserveAspectRatio="none">
+  <defs>
+    <style>
+      @keyframes silkPulseLeft {
+        0% { transform: translateY(-220px); opacity: 0; }
+        12% { opacity: 0.92; }
+        88% { opacity: 0.92; }
+        100% { transform: translateY(1240px); opacity: 0; }
+      }
+      @keyframes silkPulseRight {
+        0% { transform: translateY(1240px); opacity: 0; }
+        12% { opacity: 0.88; }
+        88% { opacity: 0.88; }
+        100% { transform: translateY(-220px); opacity: 0; }
+      }
+      .pulse-l {
+        animation: silkPulseLeft 15s linear infinite;
+      }
+      .pulse-r {
+        animation: silkPulseRight 20s linear infinite;
+        animation-delay: -6.5s;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .pulse-l, .pulse-r {
+          animation: none;
+          opacity: 0;
+        }
+      }
+    </style>
+
+    <!-- Primary Suit-Cobalt Vertical Editorial Rails -->
+    <linearGradient id="cobaltRail" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1854ab" stop-opacity="0"/>
+      <stop offset="10%" stop-color="#1854ab" stop-opacity="0.22"/>
+      <stop offset="50%" stop-color="#1854ab" stop-opacity="0.34"/>
+      <stop offset="90%" stop-color="#1854ab" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#1854ab" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Spider-Crimson Major Calibration Ticks -->
+    <linearGradient id="crimsonTick" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c4232e" stop-opacity="0"/>
+      <stop offset="15%" stop-color="#c4232e" stop-opacity="0.28"/>
+      <stop offset="50%" stop-color="#c4232e" stop-opacity="0.38"/>
+      <stop offset="85%" stop-color="#c4232e" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#c4232e" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Fine Cobalt Minor Calibration Ticks -->
+    <linearGradient id="minorTick" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1854ab" stop-opacity="0"/>
+      <stop offset="22%" stop-color="#1854ab" stop-opacity="0.18"/>
+      <stop offset="78%" stop-color="#1854ab" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#1854ab" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Opposing Crimson & Cobalt Gliding Silk-Thread Glints -->
+    <linearGradient id="pulseCrimson" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c4232e" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#e32e3c" stop-opacity="0.68"/>
+      <stop offset="100%" stop-color="#c4232e" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="pulseCobalt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1854ab" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#2c70d4" stop-opacity="0.64"/>
+      <stop offset="100%" stop-color="#1854ab" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Soft Outer Column Atmospheric Edge Wash (Center x=24..976 stays 100% transparent) -->
+    <linearGradient id="edgeL" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1854ab" stop-opacity="0.048"/>
+      <stop offset="100%" stop-color="#1854ab" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="edgeR" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0%" stop-color="#c4232e" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#c4232e" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="topRule" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1854ab" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#1854ab" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#1854ab" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle outer rail tint -->
+  <rect x="0" y="0" width="24" height="1200" fill="url(#edgeL)"/>
+  <rect x="976" y="0" width="24" height="1200" fill="url(#edgeR)"/>
+
+  <!-- Top subtle editorial header hairline -->
+  <line x1="220" y1="3" x2="780" y2="3" stroke="url(#topRule)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+
+  <!-- Precision Stretch-Safe Corner Registration Ticks (Top & Bottom Outer Column Corners) -->
+  <g stroke-width="1.2" vector-effect="non-scaling-stroke">
+    <line x1="4" y1="18" x2="18" y2="18" stroke="#c4232e" stroke-opacity="0.34"/>
+    <line x1="982" y1="18" x2="996" y2="18" stroke="#1854ab" stroke-opacity="0.34"/>
+    <line x1="4" y1="1182" x2="18" y2="1182" stroke="#1854ab" stroke-opacity="0.28"/>
+    <line x1="982" y1="1182" x2="996" y2="1182" stroke="#c4232e" stroke-opacity="0.28"/>
+  </g>
+
+  <!-- Primary stretch-safe 1px Suit-Cobalt vertical rails -->
+  <line x1="4" y1="0" x2="4" y2="1200" stroke="url(#cobaltRail)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+  <line x1="996" y1="0" x2="996" y2="1200" stroke="url(#cobaltRail)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+
+  <!-- Dual-cadence Parker Industries HUD calibration ticks -->
+  <line x1="9" y1="0" x2="9" y2="1200" stroke="url(#minorTick)" stroke-width="1" stroke-dasharray="1 14" vector-effect="non-scaling-stroke"/>
+  <line x1="991" y1="0" x2="991" y2="1200" stroke="url(#minorTick)" stroke-width="1" stroke-dasharray="1 14" vector-effect="non-scaling-stroke"/>
+
+  <line x1="12" y1="0" x2="12" y2="1200" stroke="url(#crimsonTick)" stroke-width="1.25" stroke-dasharray="2 73" vector-effect="non-scaling-stroke"/>
+  <line x1="988" y1="0" x2="988" y2="1200" stroke="url(#crimsonTick)" stroke-width="1.25" stroke-dasharray="2 73" vector-effect="non-scaling-stroke"/>
+
+  <!-- Quiet Opposing Crimson & Cobalt Glint Pulses -->
+  <line class="pulse-l" x1="4" y1="0" x2="4" y2="205" stroke="url(#pulseCrimson)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+  <line class="pulse-r" x1="996" y1="0" x2="996" y2="195" stroke="url(#pulseCobalt)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+</svg>

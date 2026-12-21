@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <style>
+      @keyframes sunBreathe {
+        0%, 100% { opacity: 0.78; }
+        50% { opacity: 1; }
+      }
+      @keyframes rayShift {
+        0%, 100% { transform: translateX(-18px); opacity: 0.62; }
+        50% { transform: translateX(18px); opacity: 0.94; }
+      }
+      @keyframes webShimmer {
+        0%, 100% { opacity: 0.72; }
+        50% { opacity: 1; }
+      }
+      @keyframes dewTwinkleA {
+        0%, 100% { opacity: 0.25; transform: scale(0.85); }
+        50% { opacity: 0.95; transform: scale(1.2); }
+      }
+      @keyframes dewTwinkleB {
+        0%, 100% { opacity: 0.9; transform: scale(1.15); }
+        50% { opacity: 0.22; transform: scale(0.85); }
+      }
+      .sun-glow { animation: sunBreathe 18s ease-in-out infinite; }
+      .day-rays { animation: rayShift 26s ease-in-out infinite; }
+      .web-corner { animation: webShimmer 14s ease-in-out infinite; }
+      .dew-a { transform-box: fill-box; transform-origin: center; animation: dewTwinkleA 5.8s ease-in-out infinite; }
+      .dew-b { transform-box: fill-box; transform-origin: center; animation: dewTwinkleB 7.2s ease-in-out infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .sun-glow, .day-rays, .web-corner, .dew-a, .dew-b {
+          animation: none;
+        }
+      }
+    </style>
+
+    <!-- Sunlit Manhattan Morning Zenith Skylight -->
+    <radialGradient id="topSkylight" cx="50%" cy="-8%" r="66%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.86"/>
+      <stop offset="44%" stop-color="#d4e4f7" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#f4f6fa" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Subtle Warm Crimson Ambient Corner Glint (Bottom-Right Flank) -->
+    <radialGradient id="crimsonWarmth" cx="95%" cy="98%" r="42%">
+      <stop offset="0%" stop-color="#c4232e" stop-opacity="0.075"/>
+      <stop offset="52%" stop-color="#e36d76" stop-opacity="0.025"/>
+      <stop offset="100%" stop-color="#f4f6fa" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Subtle Cool Cobalt Morning Wash (Bottom-Left Flank) -->
+    <radialGradient id="cobaltCool" cx="5%" cy="96%" r="42%">
+      <stop offset="0%" stop-color="#1854ab" stop-opacity="0.075"/>
+      <stop offset="100%" stop-color="#f4f6fa" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Soft Diagonal Morning Daylight Shafts -->
+    <linearGradient id="sunShaft" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="48%" stop-color="#ffffff" stop-opacity="0.38"/>
+      <stop offset="56%" stop-color="#cbe0f8" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Editorial Spider-Verse Ben-Day Halftone Micro-Dots -->
+    <pattern id="benDayDots" width="30" height="30" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="1.0" fill="#1854ab" fill-opacity="0.085"/>
+      <circle cx="23" cy="23" r="0.9" fill="#c4232e" fill-opacity="0.065"/>
+    </pattern>
+
+    <!-- Keep center reading column pure; reveal comic halftone & webs strictly along outer flanks -->
+    <radialGradient id="marginFade" cx="50%" cy="48%" r="54%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.06"/>
+      <stop offset="56%" stop-color="#ffffff" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.98"/>
+    </radialGradient>
+    <mask id="marginMask">
+      <rect width="1600" height="1000" fill="url(#marginFade)"/>
+    </mask>
+
+    <!-- Archival Fine Paper Micro-Grain (eliminates subtle radial gradient banding on 4K displays) -->
+    <filter id="paperGrain" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+  </defs>
+
+  <!-- 1. Base Sunlit Alabaster Canvas matching #f4f6fa background seed -->
+  <rect width="1600" height="1000" fill="#f4f6fa"/>
+
+  <!-- 2. Editorial Spider-Verse Ben-Day Micro-Halftone Masked Strictly Away From Reading Center -->
+  <rect width="1600" height="1000" fill="url(#benDayDots)" mask="url(#marginMask)"/>
+
+  <!-- 3. Atmospheric Sunlight & Red/Blue Editorial Corner Tints -->
+  <rect class="sun-glow" width="1600" height="1000" fill="url(#topSkylight)"/>
+  <rect width="1600" height="1000" fill="url(#crimsonWarmth)"/>
+  <rect width="1600" height="1000" fill="url(#cobaltCool)"/>
+
+  <!-- 4. Whisper-Quiet Morning Sun Shafts -->
+  <g class="day-rays">
+    <polygon points="90,0 470,0 140,1000 -210,1000" fill="url(#sunShaft)"/>
+    <polygon points="1080,0 1410,0 1110,1000 800,1000" fill="url(#sunShaft)" opacity="0.68"/>
+  </g>
+
+  <!-- 5. Crisp Geometric Silk-Web Architecture Tucked Strictly In Far Upper Outer Corners + Morning Dew Glints -->
+  <g class="web-corner" fill="none" stroke-linecap="round">
+    <!-- Top-Left Corner Cobalt Silk Web -->
+    <g stroke="#1854ab" stroke-opacity="0.16" stroke-width="1.05">
+      <line x1="0" y1="0" x2="310" y2="56"/>
+      <line x1="0" y1="0" x2="272" y2="160"/>
+      <line x1="0" y1="0" x2="196" y2="262"/>
+      <line x1="0" y1="0" x2="94" y2="314"/>
+      <path d="M98,18 Q90,41 86,51 Q69,70 62,83 Q45,93 30,100"/>
+      <path d="M188,34 Q173,79 164,97 Q135,132 119,159 Q85,176 56,190"/>
+      <path d="M278,50 Q256,118 242,143 Q200,194 176,233 Q126,259 84,280" stroke-opacity="0.095"/>
+    </g>
+    <!-- Top-Right Corner Crimson Silk Web -->
+    <g stroke="#c4232e" stroke-opacity="0.14" stroke-width="1.05">
+      <line x1="1600" y1="0" x2="1290" y2="56"/>
+      <line x1="1600" y1="0" x2="1328" y2="160"/>
+      <line x1="1600" y1="0" x2="1404" y2="262"/>
+      <line x1="1600" y1="0" x2="1506" y2="314"/>
+      <path d="M1502,18 Q1510,41 1514,51 Q1531,70 1538,83 Q1555,93 1570,100"/>
+      <path d="M1412,34 Q1427,79 1436,97 Q1465,132 1481,159 Q1515,176 1544,190"/>
+      <path d="M1322,50 Q1344,118 1358,143 Q1400,194 1424,233 Q1474,259 1516,280" stroke-opacity="0.085"/>
+    </g>
+    <!-- Delicate Glistening Dew Nodes at Outer Web Intersections -->
+    <circle class="dew-a" cx="164" cy="97" r="2.2" fill="#1854ab" fill-opacity="0.38"/>
+    <circle class="dew-b" cx="119" cy="159" r="1.9" fill="#ffffff" stroke="#1854ab" stroke-opacity="0.4" stroke-width="0.8"/>
+    <circle class="dew-b" cx="1436" cy="97" r="2.2" fill="#c4232e" fill-opacity="0.35"/>
+    <circle class="dew-a" cx="1481" cy="159" r="1.9" fill="#ffffff" stroke="#c4232e" stroke-opacity="0.38" stroke-width="0.8"/>
+  </g>
+
+  <!-- 6. Two-Tone Flank-Anchored Sunlit Manhattan Skyline Silhouettes (Empire State & Chrysler Echoes) -->
+  <g>
+    <!-- Left Flank: Empire State Inspired 2-Tone Silhouette -->
+    <path d="M0,1000 L0,906 L34,906 L34,872 L62,872 L62,844 L74,844 L74,820 L80,820 L80,778 L84,778 L84,820 L90,820 L90,844 L102,844 L102,872 L134,872 L134,918 L186,918 L186,884 L232,884 L232,944 L296,944 L296,1000 Z" fill="#17345e" fill-opacity="0.072"/>
+    <path d="M34,1000 L34,872 L62,872 L62,844 L74,844 L74,820 L82,820 L82,1000 Z" fill="#ffffff" fill-opacity="0.22"/>
+
+    <!-- Right Flank: Chrysler Spire Inspired 2-Tone Silhouette -->
+    <path d="M1304,1000 L1304,946 L1362,946 L1362,894 L1412,894 L1412,856 L1428,832 L1440,814 L1444,770 L1448,814 L1460,832 L1476,856 L1476,896 L1528,896 L1528,870 L1568,870 L1568,908 L1600,908 L1600,1000 Z" fill="#17345e" fill-opacity="0.072"/>
+    <path d="M1412,1000 L1412,856 L1428,832 L1440,814 L1444,814 L1444,1000 Z" fill="#ffffff" fill-opacity="0.22"/>
+    <!-- Subtle sunlit spire catch-glints -->
+    <circle class="dew-a" cx="82" cy="777" r="1.7" fill="#1854ab" fill-opacity="0.4"/>
+    <circle class="dew-b" cx="1444" cy="769" r="1.7" fill="#c4232e" fill-opacity="0.4"/>
+  </g>
+
+  <!-- 7. Ultra-Subtle Archival Paper Micro-Grain -->
+  <rect width="1600" height="1000" filter="url(#paperGrain)" opacity="0.015"/>
+</svg>
