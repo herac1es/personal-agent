@@ -1,5 +1,7 @@
 # personal-agent
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](./LICENSE)
+
 Personal Antigravity / Claude Code / Codex plugins and agent customizations.
 
 ## Plugins
@@ -43,3 +45,7 @@ codex plugin add personal-brain@personal-agent
 ```
 
 After editing plugin files, re-install or upgrade the marketplace snapshot and restart the Codex session.
+
+## License
+
+This repository is licensed under the [MIT + NO CLAUDE License (`MITNC-1.0`)](./LICENSE) (`SPDX-License-Identifier: LicenseRef-MITNC-1.0`), based on [the-shop/mitnc](https://github.com/the-shop/mitnc).

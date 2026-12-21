@@ -4,6 +4,7 @@
   "description": "Delegate independent coding, code review, and analysis tasks to local OpenAI Codex via a managed app-server MCP bridge, with hard recursion guards.",
   "author": { "name": "malishen" },
   "repository": "https://github.com/herac1es/personal-agent",
+  "license": "LicenseRef-MITNC-1.0",
   "keywords": ["codex", "subagent", "code-review", "mcp"],
   "agents": ["./claude/agents/codex.md"],
   "hooks": "./claude/hooks/hooks.json",
