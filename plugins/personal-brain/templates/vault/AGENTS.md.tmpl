@@ -1,0 +1,44 @@
+# Personal Brain Vault — Agent 协作规范
+
+本仓库是个人全量知识与记忆数据仓（OKF v0.3 Markdown + Git 唯一可信源）。引擎代码、MCP Server、CLI、脱敏门禁与架构模板位于配套插件仓 `personal-agent`（`plugins/personal-brain/`），不在本仓库开发。
+
+---
+
+## 1. 应用层读写一律走 MCP（硬约束）
+
+- 对知识内容目录（`profile/`、`wiki/`、`episodic/`、`playbooks/`、`quarantine/`）的检索、读取、新增、更新与维护，**必须统一通过 `personal_brain` MCP 工具**完成（`brain_bootstrap`、`brain_search`、`brain_read`、`brain_graph`、`brain_capture`、`brain_upsert`、`brain_maintain`）。
+- **禁止** Agent 使用直接文件读写工具或 Shell 重定向修改上述目录中的 Markdown，避免绕过 Fail-Closed 脱敏门禁、OKF v0.3 Schema 校验、乐观锁（`expected_hash`）、`Timeline` 只追加保护与实时 SQLite 索引同步。
+- 更新既有 `profile/`、`wiki/`、`playbooks/` 文档前必须先 `brain_read` 获取 `content_hash`；`profile/` 目录下全部正文合计严格控制在 `<= 200` 行。
+- 若当前宿主尚未挂载 `personal_brain` MCP，先按 `README.md` 完成接入或提示用户处理，不得以“MCP 不可用”为由直接改写知识文件。
+
+## 2. 本仓库允许 Agent 直接操作的范围
+
+在本仓库路径下运行时，仅以下两类文件允许 Agent 直接编辑或落盘（不经 `brain_upsert`）：
+
+1. **仓内治理与部署配置**：`.brain/schema.json`、`.brain/redaction.json`、`scripts/bootstrap.sh`、`README.md`、`AGENTS.md`、`.gitignore`（如需添加公司内部域名或项目代号黑名单且不希望明文入 Git，可写入已被忽略的 `.brain/redaction.local.json`）。
+   - 架构托管文件（`AGENTS.md`、`README.md`、`scripts/bootstrap.sh`、`.gitignore`、`.brain/schema.json`）的升级优先通过插件仓的 `cli.mjs upgrade` 同步，避免与引擎架构漂移。
+   - 禁止为绕过拦截而关闭 `.brain/redaction.json` / `.brain/redaction.local.json` 规则或篡改 `.git/hooks/pre-commit`。
+2. **只读原始证据归档**：`raw/` 与 `raw/assets/` 仅允许**新增**已完成脱敏的原始材料或附件，**禁止覆写或篡改**既有原始文件；新增后调用 `brain_maintain(action: "reindex")` 同步索引。
+
+- `.brain-index/` 为本地可重建衍生索引，已加入 `.gitignore`，严禁强制提交。
+
+## 3. Worktree 与路径约定
+
+- 日常记录或更新个人资料**无需**打开本仓库或创建 Git Worktree，在任意对话中直接调用 `personal_brain` MCP 即可。
+- 若会话运行在本仓库的 Git Worktree 中，注意 `personal_brain` MCP 默认写入 `~/.config/personal-brain/config.json` 配置的挂载路径（通常为主仓库目录），而非当前 Worktree；**禁止**因此退回直接修改 Worktree 中的知识文件。
+
+## 4. 脱敏与隐私红线
+
+- **工作内容严格脱敏**：写入主仓前必须剥离公司内部域名与链接、内部产品/项目代号、内部服务/仓库标识、精确业务/营收/DAU 指标、同事真实姓名及任何 Token、密钥或凭证，仅沉淀可迁移的方法论与能力抽象。
+- **高敏隐私物理隔离**：身份证件原件、银行账户明细、完整医疗原始记录、私钥等不得进入主仓明文，按需存入独立加密的 `sealed` Vault；未获明确要求不得读取 `include_sealed: true`。
+
+## 5. Git 版本管理与可选远端 PR 约定
+
+- **本地版本控制开箱即用**：知识层版本管理统一通过 `brain_maintain` 完成，禁止执行 `git reset --hard`、`git push --force` 等破坏性历史改写操作：
+  - 查看状态与演进：`git_status`、`git_diff`、`git_log`；
+  - 按主题隔离提交：一轮结构化更新（`profile/`、`wiki/`、`playbooks/`）并过 `lint` 后，优先通过 `git_commit(paths: [...], branch?: "brain/<slug>", message: "...")` 定向提交本轮改动，避免多主题修改长期堆在工作区；
+  - 回滚误改：使用 `git_revert(commit_sha)`（自动重建索引）。
+- **如已绑定私有远端仓库（推荐对 `main` 启用分支保护）**：
+  - 禁止直接向受保护的 `main` 分支推送；需要同步远端时，使用 `git_push` / `git_create_pr`（自动执行出站脱敏门禁，仅允许推送非 `main` 主题分支并创建到 `main` 的 PR）；
+  - PR 合并后，使用 `git_sync(cleanup_merged: true)` 安全 fast-forward 同步回 `main` 并清理已合并分支。
+- 直接修改白名单内的治理/部署配置时，同样确保 `.git/hooks/pre-commit` 正常生效；如启用了远端分支保护，也通过主题分支提交并建 PR。

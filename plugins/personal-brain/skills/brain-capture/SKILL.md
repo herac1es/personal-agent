@@ -43,9 +43,9 @@ If `brain_capture` or `brain_upsert` fails with `REDACTION_BLOCKED`:
 - Inspect the returned `details.violations` (rule name + line number).
 - Fix/redact the offending lines and retry. Never ask the user to disable `.brain/redaction.json` to bypass a real secret or internal domain.
 
-## Step 5: Scoped Git Commit & Protected-Main PR
+## Step 5: Scoped Git Commit & Optional Remote PR
 
 Avoid piling multiple unrelated edits into one dirty working tree:
 1. After a structured `profile/`, `wiki/`, or `playbooks/` update (or an explicit standalone capture), call `brain_maintain(action: "git_commit", paths: [...], branch?: "brain/<slug>", message: "...")` so only the files touched by this task are committed together.
-2. When publishing changes to a remote with protected `main`, call `brain_maintain(action: "git_create_pr", branch: "brain/<slug>", title: "...", body: "...")` (which runs the outgoing Redaction Gate, pushes the topic branch, and opens an idempotent GitHub PR). Never attempt to push directly to `main`.
-3. After a PR is merged on GitHub, call `brain_maintain(action: "git_sync", cleanup_merged: true)` on a clean working tree to fast-forward `main` and reindex.
+2. Optionally, when syncing to a remote repository (recommended with protected `main`), call `brain_maintain(action: "git_create_pr", branch: "brain/<slug>", title: "...", body: "...")` (which runs the outgoing Redaction Gate, pushes the topic branch, and opens an idempotent GitHub PR). Never attempt to push directly to `main`.
+3. After a PR is merged on the remote, call `brain_maintain(action: "git_sync", cleanup_merged: true)` on a clean working tree to fast-forward `main` and reindex.

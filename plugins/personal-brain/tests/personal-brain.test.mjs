@@ -17,7 +17,13 @@ import {
 } from "../server/okf.mjs";
 import { loadRedactionConfig, scanForRedaction } from "../server/redaction.mjs";
 import { extractQueryTerms, segmentForIndex } from "../server/tokenizer.mjs";
-import { checkStagedForRedaction, initVault } from "../server/vault.mjs";
+import {
+  VAULT_TEMPLATE_VERSION,
+  checkStagedForRedaction,
+  getVaultTemplateStatus,
+  initVault,
+  upgradeVault,
+} from "../server/vault.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_DIR = path.resolve(__dirname, "..", "server");
@@ -1132,6 +1138,358 @@ describe("Dynamic vault path resolution and hot config reload", () => {
       assert.ok(pushedTopicSha !== origMainSha);
     } finally {
       service.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Vault template scaffold, upgrade, and bootstrap end-to-end", () => {
+  it("scaffolds full uncompiled template files, initializes Git + pre-commit hook, and tracks templateVersion", () => {
+    const tmp = makeTempDir("personal-brain-tmpl-init-");
+    const vaultDir = path.join(tmp, "fresh-vault");
+    const customRepo = "https://example.com/alice/personal-agent.git";
+
+    try {
+      const res = initVault(vaultDir, {
+        vaultKind: "main",
+        cliScriptPath: path.join(SERVER_DIR, "cli.mjs"),
+        gitInit: true,
+        agentRepoUrl: customRepo,
+      });
+
+      assert.equal(res.template_version, VAULT_TEMPLATE_VERSION);
+      assert.equal(res.git_initialized, true);
+      assert.equal(res.pre_commit_hook_installed, true);
+      assert.ok(fs.existsSync(path.join(vaultDir, "AGENTS.md")));
+      assert.ok(fs.existsSync(path.join(vaultDir, "README.md")));
+      assert.ok(fs.existsSync(path.join(vaultDir, "scripts", "bootstrap.sh")));
+      assert.ok(fs.existsSync(path.join(vaultDir, ".gitignore")));
+      assert.ok(fs.existsSync(path.join(vaultDir, ".git", "hooks", "pre-commit")));
+
+      const bootstrapStat = fs.statSync(path.join(vaultDir, "scripts", "bootstrap.sh"));
+      assert.ok((bootstrapStat.mode & 0o111) !== 0, "scripts/bootstrap.sh should be executable");
+      const bootstrapText = fs.readFileSync(path.join(vaultDir, "scripts", "bootstrap.sh"), "utf8");
+      assert.ok(bootstrapText.includes(customRepo));
+      const readmeText = fs.readFileSync(path.join(vaultDir, "README.md"), "utf8");
+      assert.ok(readmeText.includes(customRepo));
+
+      const schema = JSON.parse(fs.readFileSync(path.join(vaultDir, ".brain", "schema.json"), "utf8"));
+      assert.equal(schema.templateVersion, VAULT_TEMPLATE_VERSION);
+
+      const branch = execFileSync("git", ["symbolic-ref", "--short", "HEAD"], {
+        cwd: vaultDir,
+        encoding: "utf8",
+      }).trim();
+      assert.equal(branch, "main");
+
+      const tmplStatus = getVaultTemplateStatus(vaultDir);
+      assert.equal(tmplStatus.outdated, false);
+      assert.equal(tmplStatus.current_version, VAULT_TEMPLATE_VERSION);
+      assert.deepEqual(tmplStatus.missing_managed_files, []);
+
+      // Credential-bearing HTTPS repo URLs (including '@' in username/password) must have full userinfo stripped
+      const tokenVault = path.join(tmp, "token-url-vault");
+      initVault(tokenVault, {
+        vaultKind: "main",
+        agentRepoUrl: "https://alice@company.com:ghp_1234567890abcdefghijklmnop@github.com/alice/personal-agent.git",
+      });
+      const tokenBootstrap = fs.readFileSync(path.join(tokenVault, "scripts", "bootstrap.sh"), "utf8");
+      const tokenReadme = fs.readFileSync(path.join(tokenVault, "README.md"), "utf8");
+      assert.equal(tokenBootstrap.includes("ghp_"), false);
+      assert.equal(tokenBootstrap.includes("alice@company.com"), false);
+      assert.equal(tokenReadme.includes("ghp_"), false);
+      assert.ok(tokenBootstrap.includes("https://github.com/alice/personal-agent.git"));
+      assert.ok(tokenReadme.includes("https://github.com/alice/personal-agent"));
+
+      // Shell metacharacters or leading '-' in agentRepoUrl are rejected at the trust boundary
+      assert.throws(
+        () => initVault(path.join(tmp, "bad-url-1"), { agentRepoUrl: "https://example.com/$(whoami).git" }),
+        (err) => err.code === "INVALID_ARGUMENT",
+      );
+      assert.throws(
+        () => initVault(path.join(tmp, "bad-url-2"), { agentRepoUrl: "--upload-pack=evil" }),
+        (err) => err.code === "INVALID_ARGUMENT",
+      );
+
+      // SSH URLs (including ssh://host:port) derive clean HTTPS web links and are preserved across upgrades
+      const sshVault = path.join(tmp, "ssh-url-vault");
+      initVault(sshVault, {
+        vaultKind: "main",
+        agentRepoUrl: "ssh://git@gitlab.example.com:2222/alice/personal-agent.git",
+      });
+      const sshReadmeBefore = fs.readFileSync(path.join(sshVault, "README.md"), "utf8");
+      assert.ok(sshReadmeBefore.includes("https://gitlab.example.com/alice/personal-agent)"));
+      assert.ok(sshReadmeBefore.includes("git clone ssh://git@gitlab.example.com:2222/alice/personal-agent.git"));
+      const sshUpgrade = upgradeVault(sshVault, { dryRun: false });
+      assert.deepEqual(sshUpgrade.updated_files, []);
+      assert.ok(
+        fs.readFileSync(path.join(sshVault, "scripts", "bootstrap.sh"), "utf8").includes(
+          "ssh://git@gitlab.example.com:2222/alice/personal-agent.git",
+        ),
+      );
+
+      // Re-running initVault on an already-populated vault does not recreate deleted .gitkeep files
+      const populatedDir = path.join(tmp, "populated-vault");
+      fs.mkdirSync(path.join(populatedDir, "wiki", "tech"), { recursive: true });
+      fs.writeFileSync(path.join(populatedDir, "wiki", "tech", "existing.md"), "---\ntype: Note\ntitle: Existing\n---\n\nHi\n", "utf8");
+      initVault(populatedDir, { vaultKind: "main" });
+      assert.equal(fs.existsSync(path.join(populatedDir, "wiki", "tech", ".gitkeep")), false);
+      assert.equal(fs.existsSync(path.join(populatedDir, "wiki", "life", ".gitkeep")), true);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("upgrades legacy v0 vaults safely with dry-run, non-destructive merges, and strict preservation of personal data", () => {
+    const tmp = makeTempDir("personal-brain-tmpl-upgrade-");
+    const v0Dir = path.join(tmp, "legacy-vault");
+    fs.mkdirSync(path.join(v0Dir, ".brain"), { recursive: true });
+    fs.mkdirSync(path.join(v0Dir, "profile"), { recursive: true });
+    fs.mkdirSync(path.join(v0Dir, "wiki", "tech"), { recursive: true });
+    initGitRepo(v0Dir);
+
+    const legacySchema = {
+      types: ["Concept", "CustomNote"],
+      statuses: ["active", "archived"],
+      sensitivities: ["public", "core"],
+      defaultStaleDays: 90,
+      customField: "keep-me",
+    };
+    const legacyRedaction = JSON.stringify(
+      { enabled: true, blocked_domains: [], blocked_keywords: ["MyTeamWord"], custom_regexes: [], allowlist_patterns: [] },
+      null,
+      2,
+    );
+    const localRedaction = JSON.stringify({ blocked_keywords: ["LocalOnlySecret"] });
+    const userProfile = "---\ntype: Profile\ntitle: Custom Identity\n---\n\nMy private identity notes.\n";
+    const userWiki = "---\ntype: Concept\ntitle: User Note\n---\n\n## Compiled Truth\n\nKeep untouched.\n";
+
+    fs.writeFileSync(path.join(v0Dir, ".brain", "schema.json"), JSON.stringify(legacySchema, null, 2) + "\n", "utf8");
+    fs.writeFileSync(path.join(v0Dir, ".brain", "redaction.json"), legacyRedaction, "utf8");
+    fs.writeFileSync(path.join(v0Dir, ".brain", "redaction.local.json"), localRedaction, "utf8");
+    fs.writeFileSync(path.join(v0Dir, ".gitignore"), ".brain-index/\nmy-local-scratch/\n", "utf8");
+    fs.writeFileSync(path.join(v0Dir, "README.md"), "# Old Stub README\n", "utf8");
+    fs.writeFileSync(path.join(v0Dir, "profile", "identity.md"), userProfile, "utf8");
+    fs.writeFileSync(path.join(v0Dir, "wiki", "tech", "custom-note.md"), userWiki, "utf8");
+
+    const service = new BrainService({
+      defaultVault: "main",
+      vaults: { main: { path: v0Dir, kind: "main" } },
+    });
+
+    try {
+      // 1. status & lint flag outdated template before upgrade
+      const statusBefore = service.maintain({ action: "status", vault: "main" }).vaults[0];
+      assert.equal(statusBefore.template.outdated, true);
+      assert.equal(statusBefore.template.current_version, 0);
+      assert.ok(statusBefore.template.missing_managed_files.includes("AGENTS.md"));
+      assert.ok(statusBefore.template.missing_managed_files.includes("scripts/bootstrap.sh"));
+
+      const lintBefore = service.maintain({ action: "lint", vault: "main" }).vaults[0];
+      assert.equal(lintBefore.template.outdated, true);
+
+      // 2. Dry-run plans creates/updates without modifying disk
+      const dry = upgradeVault(v0Dir, { dryRun: true, cliScriptPath: path.join(SERVER_DIR, "cli.mjs") });
+      assert.equal(dry.dry_run, true);
+      assert.equal(dry.previous_version, 0);
+      assert.ok(dry.created_files.includes("AGENTS.md"));
+      assert.ok(dry.created_files.includes("scripts/bootstrap.sh"));
+      assert.ok(dry.updated_files.includes(".gitignore"));
+      assert.ok(dry.updated_files.includes(".brain/schema.json"));
+      assert.ok(dry.updated_files.includes("README.md"));
+      assert.equal(fs.existsSync(path.join(v0Dir, "AGENTS.md")), false);
+      assert.equal(fs.readFileSync(path.join(v0Dir, "README.md"), "utf8"), "# Old Stub README\n");
+
+      // 3. Apply upgrade
+      const applied = upgradeVault(v0Dir, { dryRun: false, cliScriptPath: path.join(SERVER_DIR, "cli.mjs") });
+      assert.equal(applied.dry_run, false);
+      assert.equal(applied.template_version, VAULT_TEMPLATE_VERSION);
+      assert.equal(applied.pre_commit_hook_installed, true);
+      assert.ok(fs.existsSync(path.join(v0Dir, "AGENTS.md")));
+      assert.ok(fs.existsSync(path.join(v0Dir, "scripts", "bootstrap.sh")));
+      assert.ok((fs.statSync(path.join(v0Dir, "scripts", "bootstrap.sh")).mode & 0o111) !== 0);
+
+      // Non-destructive .gitignore merge preserved custom entry and added missing required lines
+      const mergedIgnore = fs.readFileSync(path.join(v0Dir, ".gitignore"), "utf8");
+      assert.ok(mergedIgnore.includes("my-local-scratch/"));
+      assert.ok(mergedIgnore.includes(".brain/redaction.local.json"));
+
+      // Non-destructive .brain/schema.json merge preserved custom type, defaultStaleDays, and customField
+      const mergedSchema = JSON.parse(fs.readFileSync(path.join(v0Dir, ".brain", "schema.json"), "utf8"));
+      assert.equal(mergedSchema.templateVersion, VAULT_TEMPLATE_VERSION);
+      assert.equal(mergedSchema.defaultStaleDays, 90);
+      assert.equal(mergedSchema.customField, "keep-me");
+      assert.ok(mergedSchema.types.includes("CustomNote"));
+      assert.ok(mergedSchema.types.includes("Playbook"));
+      assert.ok(mergedSchema.statuses.includes("superseded"));
+
+      // User data & redaction configs strictly untouched byte-for-byte
+      assert.equal(fs.readFileSync(path.join(v0Dir, ".brain", "redaction.json"), "utf8"), legacyRedaction);
+      assert.equal(fs.readFileSync(path.join(v0Dir, ".brain", "redaction.local.json"), "utf8"), localRedaction);
+      assert.equal(fs.readFileSync(path.join(v0Dir, "profile", "identity.md"), "utf8"), userProfile);
+      assert.equal(fs.readFileSync(path.join(v0Dir, "wiki", "tech", "custom-note.md"), "utf8"), userWiki);
+
+      // 4. status & lint now report up-to-date, and re-running upgrade is idempotent
+      const statusAfter = service.maintain({ action: "status", vault: "main" }).vaults[0];
+      assert.equal(statusAfter.template.outdated, false);
+      const rerun = upgradeVault(v0Dir, { dryRun: false });
+      assert.deepEqual(rerun.created_files, []);
+      assert.deepEqual(rerun.updated_files, []);
+    } finally {
+      service.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("supports end-to-end bootstrap.sh zero-to-one creation, thin Vault launcher delegation, worktree guard, and CLI upgrade", () => {
+    const tmp = makeTempDir("personal-brain-bootstrap-e2e-");
+    const vaultDir = path.join(tmp, "new-brain");
+    const worktreeDir = path.join(tmp, "linked-wt");
+    const cfg1 = path.join(tmp, "config1.json");
+    const cfg2 = path.join(tmp, "config2.json");
+    const cfg3 = path.join(tmp, "config3.json");
+    const pluginDir = path.resolve(__dirname, "..");
+    const agentRoot = path.resolve(pluginDir, "..", "..");
+    const engineBootstrap = path.join(pluginDir, "scripts", "bootstrap.sh");
+
+    try {
+      // 1. Engine bootstrap.sh creates a brand-new Vault from scratch (zero-to-one)
+      execFileSync(
+        "bash",
+        [engineBootstrap, "--vault-dir", vaultDir, "--config", cfg1, "--hosts", "none"],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+      );
+
+      assert.ok(fs.existsSync(path.join(vaultDir, ".git")));
+      assert.ok(fs.existsSync(path.join(vaultDir, "AGENTS.md")));
+      assert.ok(fs.existsSync(path.join(vaultDir, "README.md")));
+      assert.ok(fs.existsSync(path.join(vaultDir, "scripts", "bootstrap.sh")));
+      assert.ok(fs.existsSync(path.join(vaultDir, ".brain-index", "index.sqlite")));
+      const savedCfg1 = JSON.parse(fs.readFileSync(cfg1, "utf8"));
+      assert.equal(fs.realpathSync(savedCfg1.vaults.main.path), fs.realpathSync(vaultDir));
+
+      // 2. Thin Vault launcher delegates cleanly to engine bootstrap.sh (even when agentRoot is a worktree)
+      execFileSync(
+        "bash",
+        [
+          path.join(vaultDir, "scripts", "bootstrap.sh"),
+          "--agent-dir",
+          agentRoot,
+          "--config",
+          cfg2,
+          "--hosts",
+          "none",
+          "--no-pull",
+        ],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+      );
+      const savedCfg2 = JSON.parse(fs.readFileSync(cfg2, "utf8"));
+      assert.equal(fs.realpathSync(savedCfg2.vaults.main.path), fs.realpathSync(vaultDir));
+
+      // 2b. Bootstrapping a sealed vault succeeds and verifies status even if PERSONAL_BRAIN_ROOT is set
+      const sealedVaultDir = path.join(tmp, "sealed-brain");
+      const sealedCfg = path.join(tmp, "sealed-config.json");
+      const sealedOut = execFileSync(
+        "bash",
+        [
+          engineBootstrap,
+          "--vault-dir",
+          sealedVaultDir,
+          "--vault-name",
+          "sealed",
+          "--vault-kind",
+          "sealed",
+          "--config",
+          sealedCfg,
+          "--hosts",
+          "none",
+        ],
+        {
+          env: { ...process.env, PERSONAL_BRAIN_ROOT: vaultDir },
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+      assert.match(sealedOut, /"vault": "sealed"/);
+
+      // 3. Thin Vault launcher --help prints launcher usage regardless of whether agent-dir exists
+      const helpOutMissing = execFileSync(
+        "bash",
+        [
+          path.join(vaultDir, "scripts", "bootstrap.sh"),
+          "--agent-dir",
+          path.join(tmp, "nonexistent-agent"),
+          "--help",
+        ],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+      );
+      assert.match(helpOutMissing, /Thin Vault launcher/);
+      assert.match(helpOutMissing, /Usage: \.\/scripts\/bootstrap\.sh/);
+      assert.equal(fs.existsSync(path.join(tmp, "nonexistent-agent")), false);
+
+      const helpOutExisting = execFileSync(
+        "bash",
+        [
+          path.join(vaultDir, "scripts", "bootstrap.sh"),
+          "--agent-dir",
+          agentRoot,
+          "--help",
+        ],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+      );
+      assert.match(helpOutExisting, /Thin Vault launcher/);
+      assert.match(helpOutExisting, /Usage: \.\/scripts\/bootstrap\.sh/);
+
+      // 4. Linked Git worktree is refused by bootstrap guard
+      execFileSync("git", ["config", "user.name", "Test User"], { cwd: vaultDir });
+      execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: vaultDir });
+      execFileSync("git", ["add", "-A"], { cwd: vaultDir });
+      execFileSync("git", ["commit", "-m", "chore: init vault"], { cwd: vaultDir });
+      execFileSync("git", ["worktree", "add", "-b", "test-wt", worktreeDir], {
+        cwd: vaultDir,
+        stdio: "ignore",
+      });
+      let worktreeBlocked = false;
+      try {
+        execFileSync(
+          "bash",
+          [
+            path.join(worktreeDir, "scripts", "bootstrap.sh"),
+            "--agent-dir",
+            agentRoot,
+            "--config",
+            cfg3,
+            "--hosts",
+            "none",
+            "--no-pull",
+          ],
+          { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+        );
+      } catch (err) {
+        worktreeBlocked = true;
+        assert.match(String(err.stderr), /Refusing to register a linked Git worktree/);
+      }
+      assert.equal(worktreeBlocked, true);
+
+      // 5. CLI `upgrade --vault-path --dry-run` reports clean up-to-date vault
+      const cliUpgradeRaw = execFileSync(
+        process.execPath,
+        [
+          "--no-warnings=ExperimentalWarning",
+          path.join(SERVER_DIR, "cli.mjs"),
+          "upgrade",
+          "--vault-path",
+          vaultDir,
+          "--dry-run",
+        ],
+        { encoding: "utf8" },
+      );
+      const cliUpgrade = JSON.parse(cliUpgradeRaw);
+      assert.equal(cliUpgrade.dry_run, true);
+      assert.equal(cliUpgrade.template_version, VAULT_TEMPLATE_VERSION);
+      assert.deepEqual(cliUpgrade.created_files, []);
+      assert.deepEqual(cliUpgrade.updated_files, []);
+    } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

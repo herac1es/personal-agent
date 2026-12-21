@@ -16,6 +16,7 @@ import {
   BrainError,
   captureToVault,
   checkProfileLineBudget,
+  getVaultTemplateStatus,
   readProfileBootstrap,
   readVaultDocument,
   upsertWikiDocument,
@@ -366,6 +367,7 @@ export class BrainService {
             return {
               ...idx.getStats(),
               profile_budget: checkProfileLineBudget(v),
+              template: getVaultTemplateStatus(v.path),
             };
           }),
         };
@@ -386,6 +388,7 @@ export class BrainService {
             return {
               vault: v.name,
               profile_budget: checkProfileLineBudget(v),
+              template: getVaultTemplateStatus(v.path),
               ...idx.getLintFindings(),
             };
           }),

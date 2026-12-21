@@ -4,7 +4,7 @@ A 100% local, zero-cloud, zero-dependency Node.js (`>= 22.13`) knowledge base an
 
 ## Core Architecture
 
-- **Markdown (OKF v0.3) + Git as SSOT**: Your personal knowledge lives in a separate private Git repository (your own `personal-brain` vault anywhere on disk), never inside this plugin code repo. Every wiki page combines OKF v0.3 YAML frontmatter (`type`, `title`, `description`, `status`, `superseded_by`, `stale_after`, `sources`, `x-brain`) with GBrain's dual-section layout (`## Compiled Truth` + append-only `## Timeline`).
+- **Markdown (OKF v0.3) + Git as SSOT (Plugin as Architecture Blueprint)**: Your personal knowledge lives in a separate private Git repository (your own `personal-brain` vault anywhere on disk), never inside this plugin code repo. This plugin is the single source of truth for the Vault architecture (`templates/vault/`): `init` scaffolds a complete first-class Vault (including `AGENTS.md`, `README.md`, a thin `scripts/bootstrap.sh` launcher, OKF schema, starter `profile/*`, Git repo, and `pre-commit` hook), and `upgrade` syncs future architecture improvements into existing Vaults without touching personal notes. Every wiki page combines OKF v0.3 YAML frontmatter (`type`, `title`, `description`, `status`, `superseded_by`, `stale_after`, `sources`, `x-brain`) with GBrain's dual-section layout (`## Compiled Truth` + append-only `## Timeline`).
 - **Disposable Local SQLite Index**: `.brain-index/index.sqlite` (`.gitignore`d) uses Node 22 built-in `node:sqlite` with FTS5, a hybrid CJK tokenizer (`Intl.Segmenter("zh-CN")` + sliding CJK bigrams + preserved ASCII/code sub-tokens), and deterministic link extraction (`[[wikilinks]]`, `x-brain.relations`, `superseded_by`, `sources`). Deleting `.brain-index/` and running `brain reindex --full` rebuilds 100% of the index from Markdown.
 - **Agent-Native Progressive Reading**: `brain_search` returns compact L0/L1 hits (metadata, heading path, exact line numbers, snippet, `abs_path`, and `match_signals`), and `brain_read` fetches targeted L2 sections (`compiled_truth`, `timeline`, line range, or full file) plus `content_hash` for optimistic concurrency locking.
 - **Fail-Closed Redaction Gate**: Every MCP write (`brain_capture`, `brain_upsert`), Git `pre-commit` hook (scanning actual staged index blobs), and outgoing `git_push` / `git_create_pr` (scanning outgoing commit blobs including merge resolutions) checks built-in secret/PII rules plus `.brain/redaction.json` and optional gitignored `.brain/redaction.local.json` overrides.
@@ -24,7 +24,31 @@ A 100% local, zero-cloud, zero-dependency Node.js (`>= 22.13`) knowledge base an
 
 ## Quick Start
 
-### 1. Install Plugin (Antigravity / Claude Code / Codex)
+### Option A: One-Click Zero-to-One Bootstrap (Recommended for Agents & New Users)
+
+If you only have this `personal-agent` repository and want to create your own private Personal Brain Vault from scratch (or link an existing Vault on a new machine), run the unified bootstrap script from the `personal-agent` root:
+
+```bash
+./plugins/personal-brain/scripts/bootstrap.sh --vault-dir ~/personal-brain --test
+```
+
+What this does idempotently:
+1. Verifies `git` and `Node.js >= 22.13` (with built-in `node:sqlite`).
+2. Scaffolds missing Vault directories and templates from `templates/vault/` (`AGENTS.md`, `README.md`, thin `scripts/bootstrap.sh`, `.gitignore`, `.brain/schema.json`, `.brain/redaction.json`, starter `profile/*.md`), runs `git init -b main` if not yet a Git repository, installs the `.git/hooks/pre-commit` redaction hook, writes `~/.config/personal-brain/config.json`, and builds the local SQLite CJK index.
+3. Installs the `personal-brain` plugin into detected hosts (`antigravity`, `claude`, `codex`; customize via `--hosts`).
+4. Optionally runs the unit/MCP test suite (`--test`) and verifies live `status`.
+
+**Agent Zero-to-One Onboarding Flow**: When a user hands this repo to an Agent and says *"Set up my personal brain"*:
+1. Confirm the desired Vault path (default: sibling `../personal-brain` or `~/personal-brain`).
+2. Run `./plugins/personal-brain/scripts/bootstrap.sh --vault-dir <path> --test`.
+3. Remind the user to restart/open a new session to activate the `personal_brain` MCP tools.
+4. In the activated session, ask 3–5 concise questions (role/goals, collaboration preferences, current focus, optional work redaction domains for gitignored `.brain/redaction.local.json`), update `profile/*` via `brain_upsert`, and create the initial local Git commit via `brain_maintain(action: "git_commit")`. Adding a private Git remote (and optional branch protection on `main`) is completely optional and can be done anytime.
+
+> Every Vault scaffolded by this plugin includes a lightweight `scripts/bootstrap.sh` launcher (zero host-specific logic) that clones/updates `personal-agent` and delegates to `plugins/personal-brain/scripts/bootstrap.sh`, so moving your Vault to a new machine is also a single `./scripts/bootstrap.sh` command.
+
+### Option B: Manual Step-by-Step Setup
+
+#### 1. Install Plugin (Antigravity / Claude Code / Codex)
 
 Run from the root of your local `personal-agent` clone:
 
@@ -49,7 +73,7 @@ codex plugin marketplace add "$(pwd)"
 codex plugin add personal-brain@personal-agent
 ```
 
-### 2. Host Layout
+#### 2. Host Layout
 
 | Component | Antigravity | Claude Code | Codex |
 | :--- | :--- | :--- | :--- |
@@ -58,7 +82,7 @@ codex plugin add personal-brain@personal-agent
 | Skills | `skills/brain-capture`, `skills/brain-dream` | Shared `skills/` | Shared `skills/` |
 | Rules | `rules/AGENTS.md` | Optional: copy summary into `~/.claude/CLAUDE.md` | Optional: copy summary into `~/.codex/AGENTS.md` |
 
-### 3. Initialize Your Private Vault
+#### 3. Initialize Your Private Vault
 
 Pass the actual path where your vault lives (no directory path is hardcoded in the plugin):
 
@@ -69,9 +93,21 @@ node --no-warnings=ExperimentalWarning plugins/personal-brain/server/cli.mjs ini
   --set-config
 ```
 
-This creates the directory scaffold, `.brain/schema.json`, `.brain/redaction.json`, starter `profile/*` templates, the Git `pre-commit` redaction hook, `~/.config/personal-brain/config.json` pointing to your actual vault path, and the initial SQLite index. Running `init --path <new-dir> --set-config` later updates the config and is picked up automatically on the next MCP call without restarting the server.
+This renders the full Vault template (`templates/vault/`): directory scaffold, `.gitignore`, `.brain/schema.json` (with `templateVersion`), `.brain/redaction.json`, `AGENTS.md`, `README.md`, thin `scripts/bootstrap.sh`, starter `profile/*` templates, initializes Git (`main`, disable with `--no-git-init`), installs the Git `pre-commit` redaction hook, writes `~/.config/personal-brain/config.json`, and builds the initial SQLite index. Running `init --path <new-dir> --set-config` later updates the config and is picked up automatically on the next MCP call without restarting the server.
 
-### 4. Manual MCP Snippet (Optional, for Other Hosts)
+#### 4. Upgrade Existing Vault Templates (Architecture Evolution)
+
+When the Vault architecture evolves in `personal-agent`, `status` and `lint` surface `template.outdated: true` (`current_version < latest_version` or missing managed files). Sync managed governance/scaffold files (`AGENTS.md`, `README.md`, `scripts/bootstrap.sh`, additive `.gitignore`, non-destructive `.brain/schema.json` merge) into any existing Vault without ever touching user data (`profile/`, `wiki/`, `episodic/`, `playbooks/`, `quarantine/`, `raw/`, `.brain/redaction.local.json`):
+
+```bash
+# Preview planned creates/updates first
+node --no-warnings=ExperimentalWarning plugins/personal-brain/server/cli.mjs upgrade --dry-run
+
+# Apply template upgrades (review with `git diff` in your Vault before committing)
+node --no-warnings=ExperimentalWarning plugins/personal-brain/server/cli.mjs upgrade
+```
+
+#### 5. Manual MCP Snippet (Optional, for Other Hosts)
 
 Run (optionally pinning `--vault-path` or `--config`):
 
@@ -79,7 +115,7 @@ Run (optionally pinning `--vault-path` or `--config`):
 node --no-warnings=ExperimentalWarning plugins/personal-brain/server/cli.mjs print-mcp-config [--vault-path /path/to/your/personal-brain]
 ```
 
-### 5. Optional Encrypted Privacy Vault (`sealed`)
+#### 6. Optional Encrypted Privacy Vault (`sealed`)
 
 When you need to store ultra-sensitive documents outside the main vault, initialize a separate vault inside an encrypted filesystem volume (such as `gocryptfs`, an encrypted APFS disk image, or LUKS) so both Markdown notes and `.brain-index/index.sqlite` remain encrypted at rest:
 
