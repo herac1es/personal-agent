@@ -1,0 +1,163 @@
+# Personal Brain Vault
+
+个人全量知识与记忆数据仓库，采用 **OKF v0.3 Markdown + Git** 作为唯一可信源，配套 100% 本地零云端引擎插件 [`personal-agent`]({{AGENT_REPO_WEB_URL}})（Node.js 22 零外部依赖，内置 SQLite 中文分词 FTS5、确定性双向链接图与脱敏门禁），支持同时接入 **Antigravity、Claude Code、Codex** 以及 **Obsidian**。
+
+---
+
+## 一键部署（换新机器 / 直接交给 Agent 执行）
+
+如果把本仓库交给任意有权限的 Agent（Antigravity / Claude Code / Codex）在新机器上初始化，直接执行仓库内置的一键脚本即可。`scripts/bootstrap.sh` 是轻量启动壳，会自动拉取/更新配套插件仓 `personal-agent` 并委托执行全套部署：**检查环境 → 生成本机配置与 Git 脱敏钩子 → 重建本地 SQLite 索引 → 自动向本机已安装的宿主注册插件 → 状态自检**。
+
+### 前置依赖
+
+- `git`
+- `Node.js >= 22.13`（利用内置 `node:sqlite` 与 `Intl.Segmenter`，无需额外 `--experimental-sqlite`、Python、Docker 或 `npm install`）
+
+### 一键命令
+
+```bash
+./scripts/bootstrap.sh
+```
+
+脚本天然幂等，重复执行不会覆盖已有笔记或 `.brain/` 自定义配置。常用参数：
+
+```bash
+# 同时运行引擎单元测试与 MCP E2E 测试
+./scripts/bootstrap.sh --test
+
+# 指定插件代码仓本地路径（默认克隆到与本仓同级的 ../personal-agent）
+./scripts/bootstrap.sh --agent-dir ~/github.com/personal-agent
+
+# 指定自定义插件仓库地址（例如你自己的 fork）
+./scripts/bootstrap.sh --agent-repo {{AGENT_REPO_URL}}
+
+# 仅安装到指定宿主（可选 auto | all | none | 逗号分隔的子集）
+./scripts/bootstrap.sh --hosts antigravity,claude,codex
+
+# 已有本地 personal-agent 且不想自动 git pull 时
+./scripts/bootstrap.sh --no-pull
+```
+
+执行完成后，**重启或新开对应宿主（Antigravity / Claude Code / Codex）的会话**即可激活 `personal_brain` 的 7 个 MCP 工具与 `brain-capture` / `brain-dream` 技能。
+
+### Agent 接手本仓库时的标准执行步骤
+
+当 Agent 收到“基于这个仓库帮我一键部署好个人大脑”时，按以下顺序执行：
+
+1. 在本仓库根目录运行 `./scripts/bootstrap.sh --test`。
+2. 确认输出中的 `Vault path`、`Plugin repo`、`Global config`（`~/.config/personal-brain/config.json`）和 `Installed hosts` 全部正常，且测试与 `status` 检查均通过。
+3. 若环境中有特殊需要（例如使用非上述三类宿主、或需要手工把规则接入全局提示词）：
+   - 打印通用 MCP 配置片段：
+     ```bash
+     node --no-warnings=ExperimentalWarning ../personal-agent/plugins/personal-brain/server/cli.mjs print-mcp-config
+     ```
+   - 如需 Claude Code / Codex 常驻遵守“先召回再回答、写操作统一走 MCP”的约束，可将 `../personal-agent/plugins/personal-brain/rules/AGENTS.md` 中的规则按需合入全局 `CLAUDE.md` / `AGENTS.md`。
+4. 向用户汇报已完成安装的宿主列表，并提醒重启或新开会话使 MCP 插件生效。
+
+---
+
+## 手动分步部署（等价于脚本行为）
+
+如不想运行脚本，可直接按以下 4 步执行：
+
+```bash
+# 1. 拉取配套引擎与插件代码仓（建议放同级目录）
+git clone {{AGENT_REPO_URL}} ../personal-agent
+
+# 2. 初始化本机配置、Git pre-commit 脱敏钩子并重建本地 SQLite 索引
+node --no-warnings=ExperimentalWarning ../personal-agent/plugins/personal-brain/server/cli.mjs init \
+  --path "$(pwd)" \
+  --name main \
+  --set-config
+
+# 3. 按本机使用的宿主安装插件（可任选其一或全部）
+# Antigravity
+mkdir -p ~/.gemini/config/plugins
+ln -sfn "$(cd ../personal-agent && pwd)/plugins/personal-brain" ~/.gemini/config/plugins/personal-brain
+
+# Claude Code
+claude plugin marketplace add "$(cd ../personal-agent && pwd)"
+claude plugin install personal-brain@personal-agent --scope user
+
+# Codex
+codex plugin marketplace add "$(cd ../personal-agent && pwd)"
+codex plugin add personal-brain@personal-agent
+
+# 4. 验证索引与脱敏链路状态
+node --no-warnings=ExperimentalWarning ../personal-agent/plugins/personal-brain/server/cli.mjs status
+```
+
+---
+
+## 目录结构
+
+- `profile/`：热加载区（`identity.md`、`preferences.md`、`active-focus.md`），总计严控 `<= 200` 行，Agent 启动时经 `brain_bootstrap` 读取。
+- `wiki/`：结构化编译知识（`tech/`、`career/`、`projects/`、`readings/`、`life/`、`people/`），采用 OKF v0.3 Frontmatter 与 `## Compiled Truth` + 只追加 `## Timeline` 双段结构。
+- `episodic/`：低摩擦时间流记录（`journal/`、`sessions/`、`decisions/`），按日追加。
+- `playbooks/`：从反复验证有效的经验中提炼出的个人 SOP 与流程模板。
+- `quarantine/`：自动抽取或未核验候选缓冲层，防止噪音直接污染 `wiki/`。
+- `raw/`：只读原始证据归档与附件（`raw/assets/`），禁止被 `brain_upsert` 覆写。
+- `.brain/`：仓内治理配置（`schema.json` 实体类型与模板版本、`redaction.json` 公共脱敏词表；如需配置公司内部域名或项目代号拦截但不希望把敏感词本身提交进 Git，可写入已被 `.gitignore` 忽略的 `.brain/redaction.local.json`，引擎会自动合并生效）。
+- `.brain-index/`：本地衍生 SQLite 索引（已加入 `.gitignore`，随时可删，运行 `reindex --full` 100% 从 Markdown 重建）。
+- `scripts/bootstrap.sh`：一键部署启动壳（委托 `personal-agent` 执行完整安装逻辑）。
+
+---
+
+## 常用运维与扩展
+
+### 同步最新 Vault 架构模板
+
+本仓库的架构托管文件（`AGENTS.md`、`README.md`、`scripts/bootstrap.sh`、`.gitignore`、`.brain/schema.json`）以 `personal-agent` 为唯一架构真相源。当 `status` 或 `lint` 提示 `template.outdated: true` 时，可安全预览并升级（**永不覆盖** `profile/`、`wiki/`、`episodic/`、`playbooks/`、`quarantine/`、`raw/` 与 `.brain/redaction.local.json`）：
+
+```bash
+CLI="../personal-agent/plugins/personal-brain/server/cli.mjs"
+
+# 先预览将创建/更新的架构托管文件
+node --no-warnings=ExperimentalWarning "$CLI" upgrade --dry-run
+
+# 应用架构模板升级，之后用 git diff 审查并提交
+node --no-warnings=ExperimentalWarning "$CLI" upgrade
+```
+
+### 按需挂载独立加密隐私 Vault（`sealed`）
+
+证件原件、财务账户明细、完整医疗记录等不适合进常规 Git 明文的资料，应放在**整卷静态加密的文件系统目录**（如 `gocryptfs`、macOS 加密 APFS 磁盘映像或 Linux LUKS 加密卷）中，确保 Markdown 原文与 `.brain-index/index.sqlite`（内含明文切片）一并受加密保护；不要仅依赖 `git-crypt` 或单独 `age` 加密（它们不会加密已解锁的工作树和本地 SQLite 索引）：
+
+```bash
+node --no-warnings=ExperimentalWarning ../personal-agent/plugins/personal-brain/server/cli.mjs init \
+  --path ~/personal-brain-sealed \
+  --name sealed \
+  --kind sealed \
+  --set-config
+```
+
+`sealed` 默认不参与常规检索（需显式传 `include_sealed: true` 或 `vaults: ["sealed"]`），未挂载时也不会影响主仓使用。
+
+### 常用维护命令
+
+```bash
+CLI="../personal-agent/plugins/personal-brain/server/cli.mjs"
+
+# 检查断链、过期文档、重复标题、孤立页、profile 行数预算与模板版本
+node --no-warnings=ExperimentalWarning "$CLI" lint
+
+# 删库/升级后从 Markdown 全量重建本地 SQLite 索引
+node --no-warnings=ExperimentalWarning "$CLI" reindex --full
+
+# 按路径定向创建本地 Git 提交（过脱敏门禁，不污染无关工作区改动）
+node --no-warnings=ExperimentalWarning "$CLI" commit \
+  --branch "brain/update-topic" \
+  --paths "profile,wiki" \
+  --message "docs(brain): update topic"
+
+# 可选：绑定了受保护 main 的私有远端时，推送主题分支并创建 PR（自动执行出站脱敏门禁）
+node --no-warnings=ExperimentalWarning "$CLI" git-pr \
+  --title "docs(brain): update topic"
+
+# 可选：PR 合并后安全 fast-forward 同步回 main 并清理已合并分支
+node --no-warnings=ExperimentalWarning "$CLI" git-sync --cleanup-merged
+```
+
+### 配合 Obsidian 使用
+
+直接用 Obsidian 的 `Open folder as vault` 打开本仓库即可进行可视化阅读、编辑和关系图谱浏览；你在 Obsidian 中修改的内容会在 Agent 下次搜索时按 SHA-256 自动增量同步进索引，且提交 Git 时依然受 `.git/hooks/pre-commit` 脱敏钩子保护。

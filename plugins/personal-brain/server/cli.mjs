@@ -11,9 +11,12 @@ import {
 } from "./config.mjs";
 import {
   BrainError,
+  DEFAULT_AGENT_REPO_URL,
   checkFilesForRedaction,
   checkStagedForRedaction,
+  detectPluginOriginRepoUrl,
   initVault,
+  upgradeVault,
 } from "./vault.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -58,8 +61,11 @@ function printHelp() {
   const help = `personal-brain CLI (100% local Markdown/OKF + SQLite FTS5)
 
 Commands:
-  init --path <dir> [--name <vault>] [--kind main|sealed] [--set-config] [--config <file>]
-      Initialize vault directories, OKF schema, redaction config, profile templates, and Git pre-commit hook.
+  init --path <dir> [--name <vault>] [--kind main|sealed] [--set-config] [--config <file>] [--no-git-init] [--agent-repo <url>]
+      Initialize vault directories, OKF schema, redaction config, governance templates (AGENTS.md, README.md, scripts/bootstrap.sh), profile templates, Git repo, and pre-commit hook.
+
+  upgrade [--vault <name>] [--vault-path <dir>] [--config <file>] [--dry-run] [--agent-repo <url>]
+      Sync vault architecture/governance files (AGENTS.md, README.md, scripts/bootstrap.sh, .gitignore, .brain/schema.json) from plugin templates without touching personal notes.
 
 Global options (supported on all vault commands):
   --vault-path <dir>    Target an explicit vault directory directly (overrides config file)
@@ -147,10 +153,17 @@ function main() {
       );
     }
     const targetPath = path.resolve(expandHome(rawTarget));
+    const gitInit = !flags["no-git-init"];
+    const agentRepoUrl =
+      typeof flags["agent-repo"] === "string"
+        ? flags["agent-repo"]
+        : process.env.PERSONAL_AGENT_REPO || detectPluginOriginRepoUrl() || DEFAULT_AGENT_REPO_URL;
 
     const res = initVault(targetPath, {
       vaultKind,
       cliScriptPath: __filename,
+      gitInit,
+      agentRepoUrl,
     });
 
     if (flags["set-config"]) {
@@ -186,6 +199,45 @@ function main() {
       svc.close();
     }
 
+    process.stdout.write(JSON.stringify(res, null, 2) + "\n");
+    return;
+  }
+
+  if (cmd === "upgrade") {
+    const explicitVaultPath =
+      typeof flags["vault-path"] === "string" ? expandHome(flags["vault-path"]) : null;
+    const vaultNameArg = typeof flags.vault === "string" ? flags.vault : null;
+    let targetPath;
+    let vaultKind = flags.kind === "sealed" ? "sealed" : "main";
+
+    if (explicitVaultPath) {
+      targetPath = path.resolve(explicitVaultPath);
+    } else {
+      const cfg = loadBrainConfig({
+        configPath: typeof flags.config === "string" ? flags.config : null,
+      });
+      const vName = vaultNameArg || cfg.defaultVault;
+      const vCfg = vName ? cfg.vaults[vName] : null;
+      if (!vCfg) {
+        throw new BrainError(
+          "No personal-brain vault is configured. Pass --vault-path <vault-dir> or configure a vault via `init --set-config`.",
+          "VAULT_NOT_CONFIGURED",
+        );
+      }
+      targetPath = vCfg.path;
+      vaultKind = vCfg.kind || vaultKind;
+    }
+
+    const res = upgradeVault(targetPath, {
+      vaultKind,
+      dryRun: Boolean(flags["dry-run"]),
+      cliScriptPath: __filename,
+      agentRepoUrl:
+        typeof flags["agent-repo"] === "string"
+          ? flags["agent-repo"]
+          : process.env.PERSONAL_AGENT_REPO || null,
+      fallbackAgentRepoUrl: detectPluginOriginRepoUrl() || DEFAULT_AGENT_REPO_URL,
+    });
     process.stdout.write(JSON.stringify(res, null, 2) + "\n");
     return;
   }

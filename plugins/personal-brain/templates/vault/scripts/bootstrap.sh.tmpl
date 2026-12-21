@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Thin Vault launcher for personal-brain bootstrap.
+# Ensures the companion personal-agent engine repo is available locally, then
+# delegates full environment checks, init, host installation, and status checks
+# to personal-agent/plugins/personal-brain/scripts/bootstrap.sh.
+
+BRAIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+AGENT_REPO_URL="${PERSONAL_AGENT_REPO:-{{AGENT_REPO_URL}}}"
+AGENT_DIR="${PERSONAL_AGENT_DIR:-$(dirname "$BRAIN_DIR")/personal-agent}"
+DO_PULL=1
+SHOW_HELP=0
+PASSTHROUGH_ARGS=()
+
+require_arg() {
+  if [[ "$2" -lt 2 || -z "${3:-}" ]]; then
+    echo "[bootstrap] ERROR: Option $1 requires a value." >&2
+    exit 1
+  fi
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --agent-dir)
+      require_arg "$1" "$#" "${2:-}"
+      AGENT_DIR="$2"
+      shift 2
+      ;;
+    --agent-dir=*)
+      AGENT_DIR="${1#*=}"
+      if [[ -z "$AGENT_DIR" ]]; then
+        echo "[bootstrap] ERROR: Option --agent-dir requires a value." >&2
+        exit 1
+      fi
+      shift
+      ;;
+    --agent-repo)
+      require_arg "$1" "$#" "${2:-}"
+      AGENT_REPO_URL="$2"
+      PASSTHROUGH_ARGS+=("$1" "$2")
+      shift 2
+      ;;
+    --agent-repo=*)
+      AGENT_REPO_URL="${1#*=}"
+      if [[ -z "$AGENT_REPO_URL" ]]; then
+        echo "[bootstrap] ERROR: Option --agent-repo requires a value." >&2
+        exit 1
+      fi
+      PASSTHROUGH_ARGS+=("$1")
+      shift
+      ;;
+    --no-pull)
+      DO_PULL=0
+      PASSTHROUGH_ARGS+=("$1")
+      shift
+      ;;
+    -h|--help)
+      SHOW_HELP=1
+      PASSTHROUGH_ARGS+=("$1")
+      shift
+      ;;
+    *)
+      PASSTHROUGH_ARGS+=("$1")
+      shift
+      ;;
+  esac
+done
+
+# Expand leading ~ in AGENT_DIR (e.g. from PERSONAL_AGENT_DIR or quoted args)
+if [[ "$AGENT_DIR" == "~" ]]; then
+  AGENT_DIR="$HOME"
+elif [[ "$AGENT_DIR" == "~/"* ]]; then
+  AGENT_DIR="$HOME/${AGENT_DIR#~/}"
+fi
+
+TARGET_SCRIPT="$AGENT_DIR/plugins/personal-brain/scripts/bootstrap.sh"
+
+if [[ "$SHOW_HELP" -eq 1 ]]; then
+  if [[ -f "$TARGET_SCRIPT" ]]; then
+    exec bash "$TARGET_SCRIPT" --help
+  fi
+  cat <<EOF
+Usage: ./scripts/bootstrap.sh [options]
+
+Thin Vault launcher that ensures personal-agent exists locally and delegates
+full setup to personal-agent/plugins/personal-brain/scripts/bootstrap.sh.
+
+Options:
+  --agent-dir <dir>     Local path for the personal-agent plugin repo
+                        (default: sibling ../personal-agent or \$PERSONAL_AGENT_DIR)
+  --agent-repo <url>    Git URL for personal-agent
+                        (default: $AGENT_REPO_URL)
+  --hosts <list>        Hosts to install plugin into: auto | all | none | antigravity,claude,codex
+  --no-pull             Do not git pull when personal-agent already exists locally
+  --test                Also run personal-brain unit/MCP tests after setup
+  -h, --help            Show this help message
+EOF
+  exit 0
+fi
+
+if ! command -v git >/dev/null 2>&1; then
+  echo "[bootstrap] ERROR: git is required." >&2
+  exit 1
+fi
+
+if [[ -e "$AGENT_DIR/.git" ]]; then
+  if [[ "$DO_PULL" -eq 1 ]]; then
+    if [[ -z "$(git -C "$AGENT_DIR" status --porcelain)" ]]; then
+      echo "[bootstrap] Updating personal-agent (fast-forward only)..."
+      git -C "$AGENT_DIR" pull --ff-only || echo "[bootstrap] WARN: git pull failed (offline or diverged); continuing with local copy" >&2
+    else
+      echo "[bootstrap] WARN: personal-agent has uncommitted local edits; skipping git pull" >&2
+    fi
+  fi
+elif [[ -e "$AGENT_DIR" ]]; then
+  echo "[bootstrap] ERROR: $AGENT_DIR exists but is not a Git repository." >&2
+  exit 1
+else
+  echo "[bootstrap] Cloning personal-agent into $AGENT_DIR..."
+  mkdir -p "$(dirname "$AGENT_DIR")"
+  git clone "$AGENT_REPO_URL" "$AGENT_DIR"
+fi
+
+AGENT_DIR="$(cd "$AGENT_DIR" && pwd)"
+TARGET_SCRIPT="$AGENT_DIR/plugins/personal-brain/scripts/bootstrap.sh"
+
+if [[ ! -f "$TARGET_SCRIPT" ]]; then
+  echo "[bootstrap] ERROR: personal-brain bootstrap script not found at $TARGET_SCRIPT" >&2
+  exit 1
+fi
+
+exec bash "$TARGET_SCRIPT" \
+  --vault-dir "$BRAIN_DIR" \
+  --agent-dir "$AGENT_DIR" \
+  ${PASSTHROUGH_ARGS[@]+"${PASSTHROUGH_ARGS[@]}"}

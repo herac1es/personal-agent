@@ -9,7 +9,20 @@ Personal Antigravity / Claude Code / Codex plugins and agent customizations.
 | Plugin | Antigravity | Claude Code | Codex | Description |
 | :--- | :---: | :---: | :---: | :--- |
 | [`plugins/codex-subagent`](./plugins/codex-subagent/README.md) | Yes | Yes | Blocked (anti-recursion) | Local OpenAI Codex collaborator plugin communicating over `codex app-server --listen stdio://` via a zero-dependency Node.js MCP bridge with fail-closed recursion guards. |
-| [`plugins/personal-brain`](./plugins/personal-brain/README.md) | Yes | Yes | Yes | 100% local, zero-cloud personal super-agent knowledge base plugin (OKF v0.3 Markdown + Git SSOT, disposable SQLite CJK FTS5 index, deterministic wikilink graph, fail-closed redaction gate, 7 MCP tools, and Dream Cycle skills). |
+| [`plugins/personal-brain`](./plugins/personal-brain/README.md) | Yes | Yes | Yes | 100% local, zero-cloud personal super-agent knowledge base plugin (OKF v0.3 Markdown + Git SSOT, built-in Vault scaffold template & upgrader, disposable SQLite CJK FTS5 index, deterministic wikilink graph, fail-closed redaction gate, 7 MCP tools, and Dream Cycle skills). |
+
+## Build Your Own Personal Brain (Zero-to-One)
+
+Hand this repository directly to an Agent (Antigravity / Claude Code / Codex) and ask it to bootstrap a brand-new private knowledge Vault for you—no pre-existing vault repo is required:
+
+```bash
+# Scaffold a complete private Vault (OKF dirs, AGENTS.md, README.md, thin bootstrap.sh,
+# starter profile/*, git init -b main, pre-commit redaction hook, SQLite index)
+# and install the personal-brain plugin into detected local hosts:
+./plugins/personal-brain/scripts/bootstrap.sh --vault-dir ~/personal-brain --test
+```
+
+Then restart or open a new Agent session so the `personal_brain` MCP tools activate, and let the Agent initialize your `profile/` via a brief 3–5 question onboarding conversation (optionally attaching your own private Git remote later). See [`plugins/personal-brain/README.md`](./plugins/personal-brain/README.md) for template upgrades (`cli.mjs upgrade`), sealed encrypted vaults, and multi-host details.
 
 ## Local Installation (Antigravity)
 
