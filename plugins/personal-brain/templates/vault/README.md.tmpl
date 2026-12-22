@@ -121,7 +121,7 @@ node --no-warnings=ExperimentalWarning "$CLI" upgrade
 
 ### 按需挂载独立加密隐私 Vault（`sealed`）
 
-证件原件、财务账户明细、完整医疗记录等不适合进常规 Git 明文的资料，应放在**整卷静态加密的文件系统目录**（如 `gocryptfs`、macOS 加密 APFS 磁盘映像或 Linux LUKS 加密卷）中，确保 Markdown 原文与 `.brain-index/index.sqlite`（内含明文切片）一并受加密保护；不要仅依赖 `git-crypt` 或单独 `age` 加密（它们不会加密已解锁的工作树和本地 SQLite 索引）：
+证件原件、账户密码/卡密或其他希望物理加密隔离的私密资料，可按需放在**整卷静态加密的文件系统目录**（如 `gocryptfs`、macOS 加密 APFS 磁盘映像或 Linux LUKS 加密卷）中，确保 Markdown 原文与 `.brain-index/index.sqlite`（内含明文切片）一并受加密保护；不要仅依赖 `git-crypt` 或单独 `age` 加密（它们不会加密已解锁的工作树和本地 SQLite 索引）：
 
 ```bash
 node --no-warnings=ExperimentalWarning ../personal-agent/plugins/personal-brain/server/cli.mjs init \

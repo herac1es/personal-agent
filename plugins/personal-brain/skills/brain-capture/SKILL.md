@@ -12,7 +12,7 @@ Use this workflow whenever recording new knowledge, life events, decisions, or d
 If the source comes from work (codebases, Feishu/Lark docs, chats, incident reviews):
 1. Strip all internal hostnames/URLs, internal PSM/service identifiers, proprietary codenames, exact user counts/revenue metrics, colleague real names, tokens, and credentials.
 2. Abstract lessons into reusable engineering/architectural/management principles.
-3. If the material contains ultra-sensitive personal items (ID numbers, bank accounts, medical originals, private keys), **do not write it to `main`**; ask whether to route to the encrypted `sealed` vault (only when mounted) or store a redacted summary only.
+3. Always strip universal security credentials (private keys, API keys, tokens, passwords, bank/card secrets, and resident ID numbers). For normal personal life, health, or medical materials, **retain complete factual data details** (dates, clinics/hospitals, reference ranges, lab panels, non-company metadata) in Markdown rather than over-redacting; only route ultra-sensitive raw credentials or user-designated private files to an encrypted `sealed` vault when mounted.
 
 ## Step 2: Route to the Right Layer
 
