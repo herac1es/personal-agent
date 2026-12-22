@@ -252,6 +252,19 @@ function checkOutgoingCommitsRedaction(vaultConfig, remote, baseBranch, sourceRe
   const findings = [];
 
   for (const commitSha of commits) {
+    const msgRes = runCommand("git", ["log", "-1", "--format=%B", commitSha], cwd, {
+      errorCode: "REDACTION_SCAN_FAILED",
+    });
+    const msgScan = scanForRedaction(msgRes.stdout, cfg);
+    if (!msgScan.ok) {
+      findings.push({
+        commit: commitSha.slice(0, 7),
+        rel_path: "<commit-message>",
+        blob: null,
+        violations: msgScan.violations,
+      });
+    }
+
     // Pass -m so merge-commit conflict resolutions are also enumerated against each parent.
     const treeDiff = runCommand(
       "git",
@@ -599,19 +612,24 @@ export function gitCommitVault(vaultConfig, optionsOrMessage = null) {
       changedPaths.push(fp);
     }
 
+    const commitMsg =
+      message || `chore(brain): update ${changedPaths.length} file(s) on ${localDateString()}`;
     const redaction = checkFilesForRedaction(vaultConfig, changedPaths);
-    if (!redaction.ok) {
+    const msgScan = scanForRedaction(commitMsg, loadRedactionConfig(cwd, vaultConfig.kind));
+    const findings = [
+      ...redaction.findings,
+      ...(msgScan.ok ? [] : [{ rel_path: "<commit-message>", violations: msgScan.violations }]),
+    ];
+    if (findings.length > 0) {
       throw new BrainError(
-        `Redaction gate blocked git commit (${redaction.findings.length} file(s) failed).`,
+        `Redaction gate blocked git commit (${findings.length} item(s) failed).`,
         "REDACTION_BLOCKED",
-        { findings: redaction.findings },
+        { findings },
       );
     }
 
     // Stage specified paths, then commit ONLY those paths so unrelated staged files are preserved
     runCommand("git", ["add", "-A", "--", ...scoped], cwd);
-    const commitMsg =
-      message || `chore(brain): update ${changedPaths.length} file(s) on ${localDateString()}`;
     runCommand("git", ["commit", "--only", "-m", commitMsg, "--", ...scoped], cwd);
     const sha = getHeadSha(cwd);
 
@@ -639,18 +657,23 @@ export function gitCommitVault(vaultConfig, optionsOrMessage = null) {
 
   runCommand("git", ["add", "-A"], cwd);
   const staged = getStagedFiles(cwd);
+  const commitMsg =
+    message || `chore(brain): update ${staged.length} file(s) on ${localDateString()}`;
   const redaction = checkStagedForRedaction(vaultConfig);
-  if (!redaction.ok) {
+  const msgScan = scanForRedaction(commitMsg, loadRedactionConfig(cwd, vaultConfig.kind));
+  const findings = [
+    ...redaction.findings,
+    ...(msgScan.ok ? [] : [{ rel_path: "<commit-message>", violations: msgScan.violations }]),
+  ];
+  if (findings.length > 0) {
     runCommand("git", ["reset", "HEAD"], cwd, { allowFail: true });
     throw new BrainError(
-      `Redaction gate blocked git commit (${redaction.findings.length} file(s) failed).`,
+      `Redaction gate blocked git commit (${findings.length} item(s) failed).`,
       "REDACTION_BLOCKED",
-      { findings: redaction.findings },
+      { findings },
     );
   }
 
-  const commitMsg =
-    message || `chore(brain): update ${staged.length} file(s) on ${localDateString()}`;
   runCommand("git", ["commit", "-m", commitMsg], cwd);
   const sha = getHeadSha(cwd);
 
@@ -800,6 +823,26 @@ export function gitCreatePrVault(
     throw new BrainError(
       `Branch "${headBranch}" has no commits ahead of "${baseBranch}". Commit your changes first.`,
       "NO_COMMITS_FOR_PR",
+    );
+  }
+
+  const prRedactionCfg = loadRedactionConfig(cwd, vaultConfig.kind);
+  const prFindings = [];
+  const titleScan = scanForRedaction(title, prRedactionCfg);
+  if (!titleScan.ok) {
+    prFindings.push({ rel_path: "<pr-title>", violations: titleScan.violations });
+  }
+  if (typeof body === "string" && body) {
+    const bodyScan = scanForRedaction(body, prRedactionCfg);
+    if (!bodyScan.ok) {
+      prFindings.push({ rel_path: "<pr-body>", violations: bodyScan.violations });
+    }
+  }
+  if (prFindings.length > 0) {
+    throw new BrainError(
+      `Redaction gate blocked PR creation (${prFindings.length} field(s) failed).`,
+      "REDACTION_BLOCKED",
+      { findings: prFindings },
     );
   }
 

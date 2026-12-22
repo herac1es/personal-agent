@@ -554,7 +554,8 @@ export function installPreCommitHook(vaultRoot, cliScriptPath) {
     'if [ -f "$CLI_PATH" ]; then',
     '  node --no-warnings=ExperimentalWarning "$CLI_PATH" redaction-check --staged --quiet --vault "$(git rev-parse --show-toplevel)"',
     "else",
-    '  echo "[personal-brain] Warning: redaction CLI not found at $CLI_PATH (skipping pre-commit check)" >&2',
+    '  echo "[personal-brain] Error: redaction CLI not found at $CLI_PATH (blocking commit fail-closed; set PERSONAL_BRAIN_CLI or re-run bootstrap.sh)" >&2',
+    "  exit 1",
     "fi",
     "",
   ].join("\n");
@@ -1002,6 +1003,45 @@ export function checkFilesForRedaction(vaultConfig, relPaths) {
     checked_files: relPaths.length,
     findings,
   };
+}
+
+function listVaultFilesForRedaction(vaultRoot) {
+  if (fs.existsSync(path.join(vaultRoot, ".git"))) {
+    try {
+      const out = execFileSync(
+        "git",
+        ["-c", "core.quotepath=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        { cwd: vaultRoot, encoding: "utf8", maxBuffer: 20 * 1024 * 1024 },
+      );
+      return out
+        .split("\0")
+        .map((s) => s.trim())
+        .filter((rel) => rel && !rel.startsWith(".brain-index/") && !rel.startsWith(".brain/"));
+    } catch {
+      // Fallback to directory walk if git ls-files is unavailable
+    }
+  }
+
+  const out = [];
+  const skipDirs = new Set([".git", ".brain", ".brain-index", "node_modules"]);
+  const walk = (absDir) => {
+    for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (skipDirs.has(entry.name)) continue;
+        walk(path.join(absDir, entry.name));
+      } else if (entry.isFile()) {
+        const rel = path.relative(vaultRoot, path.join(absDir, entry.name)).split(path.sep).join("/");
+        out.push(rel);
+      }
+    }
+  };
+  walk(vaultRoot);
+  return out.sort();
+}
+
+export function checkVaultForRedaction(vaultConfig) {
+  const relPaths = listVaultFilesForRedaction(vaultConfig.path);
+  return checkFilesForRedaction(vaultConfig, relPaths);
 }
 
 export function getStagedFiles(vaultRoot) {
