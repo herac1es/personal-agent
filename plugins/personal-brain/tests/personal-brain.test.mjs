@@ -164,11 +164,62 @@ describe("Fail-closed Redaction Gate", () => {
     assert.ok(rules.has("cn_id_card"));
   });
 
-  it("allows clean desensitized content and honors allowlist_patterns", () => {
-    const clean = "脱敏复盘：采用 SQLite FTS5 + 中文分词方案，示例占位符 api_key: <REDACTED>。";
+  it("allows clean desensitized content and honors allowlist_patterns without whole-line bypass", () => {
+    const clean = "脱敏复盘：采用 SQLite FTS5 + 中文分词方案，示例占位符 api_key: <REDACTED>，Bearer <token>。";
     const scan = scanForRedaction(clean);
     assert.equal(scan.ok, true);
     assert.equal(scan.violations.length, 0);
+
+    // An allowlisted handle on the same line must NEVER bypass another violation on that line
+    const mixedLine = "由 @selfhandle 记录的内部链接 https://internal.corp/doc/1";
+    const mixedScan = scanForRedaction(mixedLine, {
+      enabled: true,
+      blocked_domains: ["internal.corp"],
+      blocked_repos: [],
+      blocked_people: [],
+      blocked_keywords: [],
+      custom_regexes: [{ name: "at_mention", pattern: "@[A-Za-z0-9_]+", flags: "gi" }],
+      allowlist_patterns: ["@selfhandle"],
+    });
+    assert.equal(mixedScan.ok, false);
+    const rules = new Set(mixedScan.violations.map((v) => v.rule));
+    assert.equal(rules.has("at_mention"), false);
+    assert.equal(rules.has("blocked_domain:internal.corp"), true);
+  });
+
+  it("blocks JWT/Bearer/URL credentials, blocked_repos, and word-bounded blocked_people", () => {
+    const dirty = [
+      "Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456",
+      "jwt = eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature1234567890",
+      "repo = https://alice:supersecret@git.example.org/org/repo.git",
+      "clone org/private-service from internal host",
+      "review by 张三 and @alice (not malice)",
+    ].join("\n");
+
+    const scan = scanForRedaction(dirty, {
+      enabled: true,
+      blocked_domains: [],
+      blocked_repos: ["org/private-service"],
+      blocked_people: ["张三", "alice"],
+      blocked_keywords: [],
+      custom_regexes: [],
+      allowlist_patterns: [],
+    });
+    assert.equal(scan.ok, false);
+    const rules = new Set(scan.violations.map((v) => v.rule));
+    assert.ok(rules.has("bearer_token"));
+    assert.ok(rules.has("jwt_token"));
+    assert.ok(rules.has("url_embedded_credentials"));
+    assert.ok(rules.has("blocked_repo:org/private-service"));
+    assert.ok(rules.has("blocked_person:张三"));
+    assert.ok(rules.has("blocked_person:alice"));
+
+    // ASCII person boundary avoids matching unrelated words like "malice"
+    const cleanWord = scanForRedaction("avoid malice in security models", {
+      enabled: true,
+      blocked_people: ["alice"],
+    });
+    assert.equal(cleanWord.ok, true);
   });
 
   it("handles non-global custom regexes without hanging and merges untracked redaction.local.json", () => {
@@ -178,15 +229,22 @@ describe("Fail-closed Redaction Gate", () => {
       fs.writeFileSync(
         path.join(tmp, ".brain", "redaction.local.json"),
         JSON.stringify({
+          blocked_repos: ["corp-org/secret-repo"],
+          blocked_people: ["李四"],
           blocked_keywords: ["LocalSecretCodename"],
           custom_regexes: [{ name: "non_global_rule", pattern: "SECRET-[0-9]+", flags: "i" }],
         }),
         "utf8",
       );
       const cfg = loadRedactionConfig(tmp, "main");
-      const scan = scanForRedaction("命中 LocalSecretCodename 与 secret-999", cfg);
+      const scan = scanForRedaction(
+        "命中 LocalSecretCodename、corp-org/secret-repo、李四 与 secret-999",
+        cfg,
+      );
       assert.equal(scan.ok, false);
       const rules = new Set(scan.violations.map((v) => v.rule));
+      assert.ok(rules.has("blocked_repo:corp-org/secret-repo"));
+      assert.ok(rules.has("blocked_person:李四"));
       assert.ok(rules.has("blocked_keyword:LocalSecretCodename"));
       assert.ok(rules.has("non_global_rule"));
     } finally {
@@ -1136,6 +1194,130 @@ describe("Dynamic vault path resolution and hot config reload", () => {
         encoding: "utf8",
       }).trim();
       assert.ok(pushedTopicSha !== origMainSha);
+
+      // 9. Dirty commit message and dirty PR title/body are blocked fail-closed
+      fs.writeFileSync(path.join(mainDir, "wiki/tech/msg-check.md"), "---\ntype: Note\ntitle: Clean\n---\nclean\n", "utf8");
+      assert.throws(
+        () =>
+          service.maintain({
+            action: "git_commit",
+            vault: "main",
+            paths: ["wiki/tech/msg-check.md"],
+            message: "docs: mention CorpInternalCodename in commit msg",
+          }),
+        (err) =>
+          err.code === "REDACTION_BLOCKED" &&
+          err.details?.findings?.some((f) => f.rel_path === "<commit-message>"),
+      );
+      assert.throws(
+        () =>
+          service.maintain({
+            action: "git_commit",
+            vault: "main",
+            message: "docs: full commit with CorpInternalCodename",
+          }),
+        (err) => err.code === "REDACTION_BLOCKED",
+      );
+      // Full-commit failure must unstage files cleanly
+      const stagedAfterFail = execFileSync("git", ["diff", "--cached", "--name-only"], {
+        cwd: mainDir,
+        encoding: "utf8",
+      }).trim();
+      assert.equal(stagedAfterFail, "");
+
+      // Outgoing push also blocks a dirty commit message created with --no-verify
+      service.maintain({ action: "git_branch", vault: "main", branch: "brain/dirty-msg", base: "main" });
+      execFileSync("git", ["add", "wiki/tech/msg-check.md"], { cwd: mainDir });
+      execFileSync("git", ["commit", "--no-verify", "-m", "chore: leak CorpInternalCodename"], {
+        cwd: mainDir,
+      });
+      assert.throws(
+        () => service.maintain({ action: "git_push", vault: "main" }),
+        (err) =>
+          err.code === "REDACTION_BLOCKED" &&
+          err.details?.findings?.some((f) => f.rel_path === "<commit-message>"),
+      );
+
+      // PR creation blocks dirty title or body before pushing or calling gh
+      assert.throws(
+        () =>
+          service.maintain({
+            action: "git_create_pr",
+            vault: "main",
+            branch: "brain/safe-topic",
+            title: "docs: CorpInternalCodename update",
+            body: "clean body",
+          }),
+        (err) =>
+          err.code === "REDACTION_BLOCKED" &&
+          err.details?.findings?.some((f) => f.rel_path === "<pr-title>"),
+      );
+      assert.throws(
+        () =>
+          service.maintain({
+            action: "git_create_pr",
+            vault: "main",
+            branch: "brain/safe-topic",
+            title: "docs: clean title",
+            body: "details referencing CorpInternalCodename",
+          }),
+        (err) =>
+          err.code === "REDACTION_BLOCKED" &&
+          err.details?.findings?.some((f) => f.rel_path === "<pr-body>"),
+      );
+
+      // 10. pre-commit hook fails closed when CLI path is missing
+      let hookFailedClosed = false;
+      try {
+        execFileSync("bash", [path.join(mainDir, ".git", "hooks", "pre-commit")], {
+          cwd: mainDir,
+          env: { ...process.env, PERSONAL_BRAIN_CLI: path.join(tmp, "missing-cli.mjs") },
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+      } catch (err) {
+        hookFailedClosed = true;
+        assert.match(String(err.stderr), /blocking commit fail-closed/);
+      }
+      assert.equal(hookFailedClosed, true);
+
+      // 11. CLI `redaction-check --all` audits the whole vault and exits 1 on violation
+      const cleanAuditOut = execFileSync(
+        process.execPath,
+        [
+          "--no-warnings=ExperimentalWarning",
+          path.join(SERVER_DIR, "cli.mjs"),
+          "redaction-check",
+          "--all",
+          "--vault-path",
+          mainDir,
+        ],
+        { encoding: "utf8" },
+      );
+      assert.equal(JSON.parse(cleanAuditOut).ok, true);
+
+      const dirtyAuditFile = path.join(mainDir, "wiki/tech/audit-dirty.md");
+      fs.writeFileSync(dirtyAuditFile, "---\ntype: Note\ntitle: Dirty\n---\nCorpInternalCodename\n", "utf8");
+      let allAuditBlocked = false;
+      try {
+        execFileSync(
+          process.execPath,
+          [
+            "--no-warnings=ExperimentalWarning",
+            path.join(SERVER_DIR, "cli.mjs"),
+            "redaction-check",
+            "--all",
+            "--vault-path",
+            mainDir,
+          ],
+          { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+        );
+      } catch (err) {
+        allAuditBlocked = true;
+        assert.match(String(err.stderr), /audit-dirty\.md/);
+      }
+      assert.equal(allAuditBlocked, true);
+      fs.rmSync(dirtyAuditFile);
     } finally {
       service.close();
       fs.rmSync(tmp, { recursive: true, force: true });

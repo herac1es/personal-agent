@@ -4,6 +4,8 @@ import path from "node:path";
 export const DEFAULT_REDACTION_CONFIG = {
   enabled: true,
   blocked_domains: [],
+  blocked_repos: [],
+  blocked_people: [],
   blocked_keywords: [],
   custom_regexes: [],
   allowlist_patterns: [],
@@ -63,6 +65,22 @@ const BUILTIN_RULES = [
     regex: /(?:银行卡|卡号|bank\s*card|card\s*no)\s*[:：=]?\s*([3-6]\d{15,18})(?!\d)/gi,
     hint: "Remove full bank card numbers or move to the encrypted sealed vault.",
   },
+  {
+    name: "jwt_token",
+    regex: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
+    hint: "Remove JWT tokens before storing in personal-brain.",
+  },
+  {
+    name: "bearer_token",
+    regex:
+      /\bBearer\s+(?!<|\$\{|YOUR_|REDACTED|EXAMPLE|placeholder\b|token\b)[A-Za-z0-9._~+/=-]{20,}\b/gi,
+    hint: "Remove Bearer authorization tokens before storing in personal-brain.",
+  },
+  {
+    name: "url_embedded_credentials",
+    regex: /\bhttps?:\/\/[^\s/@:]+:[^\s/@]+@[^\s/]+/gi,
+    hint: "Strip credentials embedded in HTTP(S) URLs before storing in personal-brain.",
+  },
 ];
 
 function isValidCnIdCard(match) {
@@ -96,6 +114,8 @@ export function loadRedactionConfig(vaultPath, vaultKind = "main") {
       ...merged,
       ...userCfg,
       blocked_domains: Array.isArray(userCfg.blocked_domains) ? [...userCfg.blocked_domains] : [],
+      blocked_repos: Array.isArray(userCfg.blocked_repos) ? [...userCfg.blocked_repos] : [],
+      blocked_people: Array.isArray(userCfg.blocked_people) ? [...userCfg.blocked_people] : [],
       blocked_keywords: Array.isArray(userCfg.blocked_keywords)
         ? [...userCfg.blocked_keywords]
         : [],
@@ -106,13 +126,23 @@ export function loadRedactionConfig(vaultPath, vaultKind = "main") {
     };
   }
 
-  // Merge optional untracked local overrides (e.g. company-internal domains/codenames kept out of Git)
+  // Merge optional untracked local overrides (e.g. company-internal domains/repos/people/codenames kept out of Git)
   if (fs.existsSync(localCfgPath)) {
     const localCfg = JSON.parse(fs.readFileSync(localCfgPath, "utf8"));
     if (localCfg.enabled !== undefined) merged.enabled = Boolean(localCfg.enabled);
     if (Array.isArray(localCfg.blocked_domains)) {
       merged.blocked_domains = Array.from(
         new Set([...merged.blocked_domains, ...localCfg.blocked_domains]),
+      );
+    }
+    if (Array.isArray(localCfg.blocked_repos)) {
+      merged.blocked_repos = Array.from(
+        new Set([...merged.blocked_repos, ...localCfg.blocked_repos]),
+      );
+    }
+    if (Array.isArray(localCfg.blocked_people)) {
+      merged.blocked_people = Array.from(
+        new Set([...merged.blocked_people, ...localCfg.blocked_people]),
       );
     }
     if (Array.isArray(localCfg.blocked_keywords)) {
@@ -147,8 +177,7 @@ export function scanForRedaction(text, config = DEFAULT_REDACTION_CONFIG) {
   }
 
   const allowRegexes = (config.allowlist_patterns || []).map((p) => new RegExp(p, "i"));
-  const isAllowed = (matchedText, lineText) =>
-    allowRegexes.some((re) => re.test(matchedText) || re.test(lineText));
+  const isAllowed = (matchedText) => allowRegexes.some((re) => re.test(matchedText));
 
   const rules = [...BUILTIN_RULES];
 
@@ -158,6 +187,27 @@ export function scanForRedaction(text, config = DEFAULT_REDACTION_CONFIG) {
       name: `blocked_domain:${domain}`,
       regex: new RegExp(escapeRegex(domain), "gi"),
       hint: `Remove internal domain "${domain}" before writing to personal-brain.`,
+    });
+  }
+
+  for (const repo of config.blocked_repos || []) {
+    if (!repo) continue;
+    rules.push({
+      name: `blocked_repo:${repo}`,
+      regex: new RegExp(escapeRegex(repo), "gi"),
+      hint: `Remove or abstract internal repository reference "${repo}" before writing to personal-brain.`,
+    });
+  }
+
+  for (const person of config.blocked_people || []) {
+    if (!person) continue;
+    const escaped = escapeRegex(person);
+    const isAsciiToken = /^[A-Za-z0-9][A-Za-z0-9 ._-]*[A-Za-z0-9]$|^[A-Za-z0-9]$/.test(person);
+    const pattern = isAsciiToken ? `(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])` : escaped;
+    rules.push({
+      name: `blocked_person:${person}`,
+      regex: new RegExp(pattern, "gi"),
+      hint: `Remove or anonymize person name/handle "${person}" before writing to personal-brain.`,
     });
   }
 
@@ -196,7 +246,7 @@ export function scanForRedaction(text, config = DEFAULT_REDACTION_CONFIG) {
           continue;
         }
         if (rule.validate && !rule.validate(matchedStr)) continue;
-        if (isAllowed(matchedStr, line)) continue;
+        if (isAllowed(matchedStr)) continue;
 
         violations.push({
           rule: rule.name,

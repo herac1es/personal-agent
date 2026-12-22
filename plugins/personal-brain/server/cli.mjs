@@ -13,6 +13,7 @@ import {
   BrainError,
   checkFilesForRedaction,
   checkStagedForRedaction,
+  checkVaultForRedaction,
   initVault,
   upgradeVault,
 } from "./vault.mjs";
@@ -117,8 +118,8 @@ Global options (supported on all vault commands):
   git-sync [--vault <name>] [--base main] [--remote origin] [--cleanup-merged]
       Fetch remote, fast-forward base branch on a clean tree, and reindex.
 
-  redaction-check [--staged | <rel_path...>] [--vault <dir_or_name>]
-      Run deterministic redaction checks (used by Git pre-commit hook). Exits 1 on violation.
+  redaction-check [--staged | --all | <rel_path...>] [--vault <dir_or_name>]
+      Run deterministic redaction checks (used by Git pre-commit hook or full-vault audit). Exits 1 on violation.
 
   print-mcp-config [--vault-path <dir>] [--config <file>]
       Print ready-to-use MCP configuration snippets for Codex and Claude Code.
@@ -266,7 +267,9 @@ function main() {
 
     const result = flags.staged
       ? checkStagedForRedaction(vaultConfig)
-      : checkFilesForRedaction(vaultConfig, positional.slice(1));
+      : flags.all
+        ? checkVaultForRedaction(vaultConfig)
+        : checkFilesForRedaction(vaultConfig, positional.slice(1));
     if (!result.ok) {
       process.stderr.write(
         `[personal-brain] Redaction check FAILED (${result.findings.length} file(s)):\n` +
