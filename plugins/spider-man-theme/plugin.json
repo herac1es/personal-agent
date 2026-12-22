@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "repository": "https://github.com/herac1es/personal-agent",
   "logo": "assets/logo.svg",
-  "description": "Marvel's Spider-Man inspired Light-mode Antigravity UI theme plugin with a sunlit Manhattan alabaster palette, iconic crimson & cobalt controls, 18-token comic-ink Prism syntax highlighting, animated pure-vector swinging Home wallpaper, and subtle silk-web Chat HUD overlays.",
+  "description": "Marvel's Spider-Man inspired Light-mode Antigravity UI theme plugin with a sunlit Manhattan alabaster palette, iconic crimson & cobalt controls, 18-token comic-ink Prism syntax highlighting, animated pure-vector swinging Home wallpaper, and a flank-framed Manhattan canyon & descending Spider-Man Chat wallpaper.",
   "suggestedPrompts": [
     "微调 Spider-Man 主题的红蓝饱和度、代码高亮或壁纸透明度",
     "在 Spider-Man 主题插件中新增一套衍生浅色预设（如 Spider-Verse 漫画网点风格）",
