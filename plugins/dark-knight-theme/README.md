@@ -1,6 +1,6 @@
 # dark-knight-theme
 
-Christopher Nolan *Dark Knight Trilogy* inspired **Dark-mode** UI theme plugin for Antigravity, providing the **Dark Knight** preset with a cinema-grade nocturnal palette, Prism syntax highlighting, an animated pure-vector Home wallpaper, and subtle Bat-Bunker Chat HUD overlays.
+Christopher Nolan *Dark Knight Trilogy* inspired **Dark-mode** UI theme plugin for Antigravity, providing the **Dark Knight** preset with a cinema-grade nocturnal palette, Prism syntax highlighting, an animated pure-vector Home wallpaper, and a two-flank nocturnal Gotham rooftop Chat wallpaper featuring Catwoman and Batman paired with Applied Sciences HUD column rails.
 
 > Antigravity UI theme plugin only — Claude Code and Codex do not load `themes/`.
 
@@ -8,7 +8,7 @@ Christopher Nolan *Dark Knight Trilogy* inspired **Dark-mode** UI theme plugin f
 
 | Preset Label | Mode | Theme ID | Visual Direction |
 | :--- | :--- | :--- | :--- |
-| **Dark Knight** | Dark | `dark-knight-dark` | *The Dark Knight* 70mm IMAX night: rain-washed obsidian surfaces (`#0a0d12` / `#141a24`), matte utility-brass primary controls (`#d6a33c`), Applied Sciences sonar blue (`#79b8ec`) & ember-copper 18-token Prism syntax highlighting, 9-layer Mondo silkscreen pure-vector animated Home SVG (crouched Batman on roaring gothic gargoyle, Bat-Signal beam with beam-clipped sparkling rain, 3-plane skyline, subtle 70mm grain), and Applied Sciences sonar/HUD Chat overlays. |
+| **Dark Knight** | Dark | `dark-knight-dark` | *The Dark Knight* 70mm IMAX night: rain-washed obsidian surfaces (`#0a0d12` / `#141a24`), matte utility-brass primary controls (`#d6a33c`), Applied Sciences sonar blue (`#79b8ec`) & ember-copper 18-token Prism syntax highlighting, 9-layer Mondo silkscreen pure-vector animated Home SVG (crouched Batman on roaring gothic gargoyle, Bat-Signal beam with beam-clipped sparkling rain, 3-plane skyline, subtle 70mm grain), and a 3-plane Gotham Chat wallpaper (full-cowl tactical Catwoman with cyan goggles & sweeping bullwhip on a cantilevered gothic balcony over the illuminated Wayne Tower / Gotham skyline on the left, pure obsidian reading column in the center, towering armored Batman with glowing sonar eyes, Batarang & billowing cape over Gotham towers and the GCPD Bat-Signal on the right) with Applied Sciences HUD column rails. |
 
 The theme satisfies WCAG AA contrast (`>= 4.5:1`) across body copy, primary buttons, links, inline code, status badges, and syntax tokens. All wallpapers and icons are pure vector SVG (resolution-independent sharpness on 4K/5K/Retina displays) and respect `@media (prefers-reduced-motion: reduce)`.
 
