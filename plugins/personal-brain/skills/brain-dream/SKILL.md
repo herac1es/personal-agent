@@ -1,6 +1,6 @@
 ---
 name: brain-dream
-description: Run a Dream Cycle maintenance pass on personal-brain: inspect lint findings, consolidate episodic session logs and quarantine candidates into structured wiki pages, normalize relative dates, detect contradictions, trim hot profile lines, and create a reviewable Git commit. Use when the user asks to organize, consolidate, lint, or run a dream cycle on their personal brain.
+description: "Run a Dream Cycle maintenance pass on personal-brain: inspect lint findings, consolidate episodic session logs and quarantine candidates into structured wiki pages, normalize relative dates, detect contradictions, trim hot profile lines, and create a reviewable Git commit. Use when the user asks to organize, consolidate, lint, or run a dream cycle on their personal brain."
 ---
 
 # Personal Brain Dream Cycle Runbook

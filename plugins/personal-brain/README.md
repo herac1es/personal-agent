@@ -75,12 +75,12 @@ codex plugin add personal-brain@personal-agent
 
 #### 2. Host Layout
 
-| Component | Antigravity | Claude Code | Codex |
-| :--- | :--- | :--- | :--- |
-| Manifest | `plugin.json` | `.claude-plugin/plugin.json` | `.codex-plugin/plugin.json` |
-| MCP server | `mcp_config.json` | Inline `mcpServers` in `.claude-plugin/plugin.json` | `.codex-plugin/mcp.json` (`cwd: "."`) |
-| Skills | `skills/brain-capture`, `skills/brain-dream` | Shared `skills/` | Shared `skills/` |
-| Rules | `rules/AGENTS.md` | Optional: copy summary into `~/.claude/CLAUDE.md` | Optional: copy summary into `~/.codex/AGENTS.md` |
+| Component | Antigravity | Claude Code | Codex | Any Other MCP + Skills Harness |
+| :--- | :--- | :--- | :--- | :--- |
+| Manifest | `plugin.json` | `.claude-plugin/plugin.json` | `.codex-plugin/plugin.json` | Register `skills/` + MCP config (`cli.mjs print-mcp-config`) |
+| MCP server | `mcp_config.json` | Inline `mcpServers` | `.codex-plugin/mcp.json` (`cwd: "."`) | `node server/brain-mcp-server.mjs` |
+| Skills (unified entrypoints) | `brain-recall`, `brain-capture`, `brain-dream` | Shared `skills/` | Shared `skills/` | Shared `skills/` |
+| Default behavior & safety | Standard Skills + self-describing MCP (`tools/list`, `readOnlyHint` annotations, `initialize.instructions`) — zero host-specific rule hooks | Same | Same | Same |
 
 #### 3. Initialize Your Private Vault
 

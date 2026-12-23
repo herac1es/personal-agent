@@ -38,7 +38,7 @@
 ./scripts/bootstrap.sh --no-pull
 ```
 
-执行完成后，**重启或新开对应宿主（Antigravity / Claude Code / Codex）的会话**即可激活 `personal_brain` 的 7 个 MCP 工具与 `brain-capture` / `brain-dream` 技能。
+执行完成后，**重启或新开对应宿主（Antigravity / Claude Code / Codex）的会话**即可激活 `personal_brain` 的 7 个 MCP 工具与 `brain-recall` / `brain-capture` / `brain-dream` 技能。
 
 ### Agent 接手本仓库时的标准执行步骤
 
@@ -46,12 +46,12 @@
 
 1. 在本仓库根目录运行 `./scripts/bootstrap.sh --test`。
 2. 确认输出中的 `Vault path`、`Plugin repo`、`Global config`（`~/.config/personal-brain/config.json`）和 `Installed hosts` 全部正常，且测试与 `status` 检查均通过。
-3. 若环境中有特殊需要（例如使用非上述三类宿主、或需要手工把规则接入全局提示词）：
+3. 若环境中有特殊需要（例如接入非上述三类的其他 Harness）：
    - 打印通用 MCP 配置片段：
      ```bash
      node --no-warnings=ExperimentalWarning ../personal-agent/plugins/personal-brain/server/cli.mjs print-mcp-config
      ```
-   - 如需 Claude Code / Codex 常驻遵守“先召回再回答、写操作统一走 MCP”的约束，可将 `../personal-agent/plugins/personal-brain/rules/AGENTS.md` 中的规则按需合入全局 `CLAUDE.md` / `AGENTS.md`。
+   - 同时挂载 `../personal-agent/plugins/personal-brain/skills/` 下的 3 个标准技能（`brain-recall` / `brain-capture` / `brain-dream`）即可与 MCP 协同工作，无需按宿主单独维护规则钩子。
 4. 向用户汇报已完成安装的宿主列表，并提醒重启或新开会话使 MCP 插件生效。
 
 ---

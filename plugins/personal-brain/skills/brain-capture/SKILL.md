@@ -1,6 +1,6 @@
 ---
 name: brain-capture
-description: Ingest articles, conversations, desensitized work takeaways, reading notes, or personal life records into the personal-brain vault via MCP tools while enforcing desensitization, OKF v0.3 frontmatter, and Compiled Truth + Timeline hygiene. Use when the user asks to save, record, archive, or distill knowledge into their personal brain.
+description: "Ingest articles, conversations, desensitized work takeaways, reading notes, or personal life records into the personal-brain vault via MCP tools while enforcing desensitization, OKF v0.3 frontmatter, and Compiled Truth + Timeline hygiene. Use when the user asks to save, record, archive, or distill knowledge into their personal brain."
 ---
 
 # Personal Brain Capture & Ingestion Runbook

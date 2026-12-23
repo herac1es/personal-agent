@@ -7,11 +7,27 @@ const SERVER_INFO = {
   version: "0.1.0",
 };
 
+const SERVER_INSTRUCTIONS = [
+  "# Personal Brain Knowledge Base",
+  "",
+  "Use the personal_brain MCP tools and companion skills (brain-recall, brain-capture, brain-dream) for all vault operations:",
+  "- Recall before assuming (brain-recall): Before answering questions touching the user's background, preferences, past decisions, health/life records, reading notes, or engineering lessons, call brain_bootstrap -> brain_search -> brain_read (prefer section='compiled_truth' first) -> brain_graph, and cite abs_path as clickable file:// links. Never pass include_sealed=true unless explicitly asked.",
+  "- Write strictly via MCP (brain-capture): Never create or edit vault files with raw filesystem tools or shell redirects, and never overwrite raw/. Use brain_capture for routine episodic/quarantine notes and brain_upsert for structured wiki/playbooks/profile updates (call brain_read first for expected_hash).",
+  "- Desensitization: Strip company-confidential data (company name, internal URLs/repos/codenames, colleague names, exact business metrics) and universal secrets (keys, tokens, passwords, bank/card credentials, ID numbers). Retain full factual details for normal personal health and life records.",
+  "- Maintenance & Git (brain-dream): Run lint/reindex and scoped Git commits via brain_maintain (git_commit on topic branches; git_push/git_create_pr/git_sync for protected main).",
+].join("\n");
+
 const TOOLS = [
   {
     name: "brain_bootstrap",
     description:
-      "Load bounded hot profile documents (profile/*) plus mounted vault status and index stats. Call at the start of personal/contextual tasks to understand user preferences and active focus without loading the full vault.",
+      "PROACTIVE RECALL RULE: Call at the start of any task touching the user's background, preferences, past decisions, health/life records, reading notes, or engineering lessons—always recall before assuming (see brain-recall skill). Loads bounded hot profile (profile/*) plus vault status/stats. Follow with brain_search -> brain_read (prefer section='compiled_truth' before full timelines) -> brain_graph, and cite abs_path as clickable file:// links. Never pass include_sealed=true unless explicitly asked.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -37,6 +53,12 @@ const TOOLS = [
     name: "brain_search",
     description:
       "CJK-friendly hybrid BM25 + exact-match search across the personal brain. Returns L0/L1 summaries (title, description, heading path, exact line range, snippet, abs_path, match_signals) rather than full files so the agent can progressively read only relevant documents via brain_read.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       required: ["query"],
@@ -91,6 +113,12 @@ const TOOLS = [
     name: "brain_read",
     description:
       "Progressive L2 reader for a specific vault document. Supports reading only Compiled Truth, only Timeline, a specific line range, or the full document, and returns content_hash (for optimistic locking on brain_upsert) plus abs_path for clickable citations.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -127,6 +155,12 @@ const TOOLS = [
     name: "brain_graph",
     description:
       "Traverse deterministic document links ([[wikilinks]], x-brain.relations, superseded_by, sources) around a node up to 1–2 hops. Zero LLM cost.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       required: ["doc_id"],
@@ -156,7 +190,13 @@ const TOOLS = [
   {
     name: "brain_capture",
     description:
-      "Low-friction write path for daily sessions, personal journal entries, major decisions, or unverified quarantine candidates. Enforces the fail-closed Redaction Gate before writing and incrementally re-indexes immediately.",
+      "MCP-ONLY WRITE RULE: Never create or edit personal-brain vault files with raw filesystem tools or shell redirects (bypasses Redaction Gate, OKF schema, and SQLite index). Low-friction append for routine daily sessions, journals, decisions, or quarantine. Strip company-confidential data (company name, internal URLs/repos/codenames, colleague names, exact business metrics) and universal secrets (keys, tokens, passwords, bank/card credentials, ID numbers); retain full factual details for normal personal health/life records. Read brain-capture skill for multi-step ingestion.",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       required: ["content"],
@@ -202,7 +242,13 @@ const TOOLS = [
   {
     name: "brain_upsert",
     description:
-      "Create or update a structured OKF v0.3 document under wiki/, playbooks/, profile/, or quarantine/. Enforces OKF schema validation, fail-closed Redaction Gate, optimistic concurrency locking (expected_hash required for existing files), and append-only Timeline preservation when compiled_truth is provided.",
+      "MCP-ONLY WRITE RULE: Never edit personal-brain vault files directly and never overwrite raw/. Create or update structured OKF v0.3 docs under wiki/, playbooks/, profile/, or quarantine/. Always call brain_read first to obtain expected_hash when updating existing docs. Enforces Redaction Gate (strip company-confidential data & universal secrets; keep full factual personal health/life details), OKF validation, append-only Timeline, and SQLite sync. Commit structured updates via brain_maintain(action='git_commit').",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       required: ["rel_path", "frontmatter"],
@@ -241,7 +287,13 @@ const TOOLS = [
   {
     name: "brain_maintain",
     description:
-      "Run deterministic vault maintenance and safe Git version control: health/index ('status', 'lint', 'reindex'), read-only Git inspection ('git_status', 'git_diff', 'git_log'), and protected-main-safe Git/PR versioning ('git_branch', 'git_commit' with optional scoped paths/branch, 'git_revert' with auto-reindex, 'git_push' blocking direct push to protected default branch, 'git_create_pr' via gh CLI, 'git_sync' fast-forward sync).",
+      "Run deterministic vault maintenance and safe Git version control: health/index ('status', 'lint', 'reindex'), read-only Git inspection ('git_status', 'git_diff', 'git_log'), and protected-main-safe Git/PR versioning ('git_branch', 'git_commit' with optional scoped paths/branch, 'git_revert' with auto-reindex, 'git_push' blocking direct push to protected default branch, 'git_create_pr' via gh CLI, 'git_sync' fast-forward sync). Read brain-dream skill for periodic Dream Cycle consolidation.",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
     inputSchema: {
       type: "object",
       required: ["action"],
@@ -414,6 +466,7 @@ async function handleRpcMessage(msg) {
           protocolVersion: requestedVersion,
           capabilities: { tools: {} },
           serverInfo: SERVER_INFO,
+          instructions: SERVER_INSTRUCTIONS,
         });
         break;
       }
