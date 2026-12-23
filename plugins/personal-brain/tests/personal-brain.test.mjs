@@ -519,9 +519,20 @@ describe("MCP stdio JSON-RPC server E2E", () => {
     try {
       const initRes = await rpc(1, "initialize", { protocolVersion: "2025-03-26" });
       assert.equal(initRes.result.serverInfo.name, "personal-brain");
+      assert.equal(typeof initRes.result.instructions, "string");
+      assert.match(initRes.result.instructions, /brain-recall/);
+      assert.match(initRes.result.instructions, /brain-capture/);
+      assert.match(initRes.result.instructions, /brain-dream/);
+      assert.match(initRes.result.instructions, /Recall before assuming/);
+      assert.match(initRes.result.instructions, /Write strictly via MCP/);
+      assert.ok(
+        initRes.result.instructions.length <= 2048,
+        `MCP instructions should stay <= 2048 chars (got ${initRes.result.instructions.length})`,
+      );
 
       const listRes = await rpc(2, "tools/list");
-      const names = listRes.result.tools.map((t) => t.name);
+      const toolsByName = new Map(listRes.result.tools.map((t) => [t.name, t]));
+      const names = [...toolsByName.keys()];
       assert.deepEqual(names, [
         "brain_bootstrap",
         "brain_search",
@@ -531,6 +542,17 @@ describe("MCP stdio JSON-RPC server E2E", () => {
         "brain_upsert",
         "brain_maintain",
       ]);
+      assert.match(toolsByName.get("brain_bootstrap").description, /PROACTIVE RECALL RULE/);
+      assert.match(toolsByName.get("brain_capture").description, /MCP-ONLY WRITE RULE/);
+      assert.match(toolsByName.get("brain_upsert").description, /MCP-ONLY WRITE RULE/);
+      for (const roName of ["brain_bootstrap", "brain_search", "brain_read", "brain_graph"]) {
+        assert.equal(toolsByName.get(roName).annotations?.readOnlyHint, true, `${roName} should declare readOnlyHint: true`);
+        assert.equal(toolsByName.get(roName).annotations?.destructiveHint, false);
+        assert.equal(toolsByName.get(roName).annotations?.openWorldHint, false);
+      }
+      for (const rwName of ["brain_capture", "brain_upsert", "brain_maintain"]) {
+        assert.equal(toolsByName.get(rwName).annotations?.readOnlyHint, false, `${rwName} should declare readOnlyHint: false`);
+      }
 
       const capRes = await rpc(3, "tools/call", {
         name: "brain_capture",
@@ -566,6 +588,33 @@ describe("MCP stdio JSON-RPC server E2E", () => {
       child.stdin.end();
       await new Promise((resolve) => child.on("close", resolve));
       fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("ships unified brain-recall/brain-capture/brain-dream skills without host-specific rule hooks", () => {
+    const pluginRoot = path.resolve(__dirname, "..");
+    assert.equal(fs.existsSync(path.join(pluginRoot, "rules")), false, "rules/ should not exist");
+    assert.equal(fs.existsSync(path.join(pluginRoot, "claude", "hooks")), false, "claude/hooks/ should not exist");
+    assert.equal(
+      fs.existsSync(path.join(pluginRoot, "server", "session-start-hook.mjs")),
+      false,
+      "session-start-hook.mjs should not exist",
+    );
+
+    const claudeManifest = JSON.parse(
+      fs.readFileSync(path.join(pluginRoot, ".claude-plugin", "plugin.json"), "utf8"),
+    );
+    assert.equal(claudeManifest.hooks, undefined);
+    assert.equal(claudeManifest.mcpServers?.personal_brain?.env, undefined);
+
+    for (const skillName of ["brain-recall", "brain-capture", "brain-dream"]) {
+      const skillPath = path.join(pluginRoot, "skills", skillName, "SKILL.md");
+      assert.equal(fs.existsSync(skillPath), true, `missing skill: ${skillName}`);
+      const raw = fs.readFileSync(skillPath, "utf8");
+      const parsed = parseMarkdownDocument(raw);
+      assert.equal(parsed.frontmatter.name, skillName);
+      assert.equal(typeof parsed.frontmatter.description, "string");
+      assert.ok(parsed.frontmatter.description.length > 40, `${skillName} description should be descriptive`);
     }
   });
 });
